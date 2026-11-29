@@ -185,6 +185,58 @@ test('payment information delivery is tracked and can be manually retried', t =>
   assert.equal(delivery.inProgress, false);
 });
 
+test('payment information delivery resets for a new rolling payment period', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'student-payment-info-period-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const ledger = createStudentPaymentLedger(path.join(directory, 'ledger.json'));
+  const studentKey = 'telegram:-100123:44';
+  const enrolledAt = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const firstAttemptAt = new Date(Date.parse(enrolledAt) + 24 * 60 * 60 * 1000).toISOString();
+  const firstAttempt = ledger.beginPaymentInformationDelivery(studentKey, {
+    enrolledAt,
+    attemptedAt: firstAttemptAt
+  });
+  assert.ok(firstAttempt);
+  assert.equal(ledger.completePaymentInformationDelivery(studentKey, {
+    attemptId: firstAttempt.attemptId,
+    sent: true,
+    sentAt: firstAttemptAt
+  }), true);
+  assert.equal(ledger.beginPaymentInformationDelivery(studentKey, {
+    enrolledAt,
+    attemptedAt: firstAttemptAt,
+    force: true,
+    skipIfSent: true
+  }), null);
+  assert.equal(
+    ledger.getPaymentInformationDelivery(
+      studentKey,
+      enrolledAt,
+      Date.parse(firstAttemptAt) + 5 * 24 * 60 * 60 * 1000
+    ).status,
+    'sent'
+  );
+  assert.equal(
+    ledger.getPaymentInformationDelivery(studentKey, enrolledAt).status,
+    'not_sent'
+  );
+
+  const nextPeriodAttempt = ledger.beginPaymentInformationDelivery(studentKey, {
+    enrolledAt,
+    force: true,
+    skipIfSent: true
+  });
+  assert.ok(nextPeriodAttempt);
+  assert.equal(
+    ledger.beginPaymentInformationDelivery(studentKey, {
+      enrolledAt,
+      force: true,
+      skipIfSent: true
+    }),
+    null
+  );
+});
+
 test('payment statuses for multiple students read the ledger once', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'student-payment-batch-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

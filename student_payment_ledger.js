@@ -70,12 +70,20 @@ function normalizeCurrency(value) {
   return currency;
 }
 
-function getPaymentInformationDelivery(record) {
-  const delivery = record?.paymentInformationDelivery || {};
+function getPaymentInformationDelivery(record, enrolledAt = null, now = Date.now()) {
+  let delivery = record?.paymentInformationDelivery || {};
+  const normalizedEnrolledAt = validTimestamp(enrolledAt);
+  if (normalizedEnrolledAt && delivery.attemptedAt) {
+    const deliveryPeriodStart = validTimestamp(delivery.periodStart) ||
+      getRollingPaymentPeriod(normalizedEnrolledAt, delivery.attemptedAt).periodStart;
+    const currentPeriodStart =
+      getRollingPaymentPeriod(normalizedEnrolledAt, now).periodStart;
+    if (deliveryPeriodStart !== currentPeriodStart) delivery = {};
+  }
   const attemptedAt = Date.parse(delivery.attemptedAt || '');
   const inProgress = delivery.inProgress &&
     Number.isFinite(attemptedAt) &&
-    Date.now() - attemptedAt < PAYMENT_INFORMATION_DELIVERY_LEASE_MS;
+    now - attemptedAt < PAYMENT_INFORMATION_DELIVERY_LEASE_MS;
   return {
     status: delivery.sentAt
       ? 'sent'
@@ -203,6 +211,8 @@ export function createStudentPaymentLedger(filePath = STUDENT_PAYMENT_LEDGER_FIL
           (record.paymentInformationDelivery != null &&
             (typeof record.paymentInformationDelivery !== 'object' ||
              Array.isArray(record.paymentInformationDelivery) ||
+             (record.paymentInformationDelivery.periodStart != null &&
+              !validTimestamp(record.paymentInformationDelivery.periodStart)) ||
              (record.paymentInformationDelivery.attemptedAt != null &&
               !validTimestamp(record.paymentInformationDelivery.attemptedAt)) ||
              (record.paymentInformationDelivery.sentAt != null &&
@@ -305,15 +315,16 @@ export function createStudentPaymentLedger(filePath = STUDENT_PAYMENT_LEDGER_FIL
     list() {
       return read();
     },
-    getPaymentInformationDelivery(studentKey) {
+    getPaymentInformationDelivery(studentKey, enrolledAt = null, now = Date.now()) {
       if (typeof studentKey !== 'string' || !studentKey.trim()) {
         throw new Error('A student identifier is required to read payment information delivery status.');
       }
-      return getPaymentInformationDelivery(read()[studentKey]);
+      return getPaymentInformationDelivery(read()[studentKey], enrolledAt, now);
     },
     beginPaymentInformationDelivery(studentKey, {
       enrolledAt,
       force = false,
+      skipIfSent = false,
       attemptedAt = new Date().toISOString()
     } = {}) {
       if (typeof studentKey !== 'string' || !studentKey.trim()) {
@@ -335,15 +346,27 @@ export function createStudentPaymentLedger(filePath = STUDENT_PAYMENT_LEDGER_FIL
         };
         reanchorRecord(record, normalizedEnrolledAt, Date.now());
         const previous = record.paymentInformationDelivery || {};
+        const periodStart =
+          getRollingPaymentPeriod(normalizedEnrolledAt, normalizedAttemptedAt).periodStart;
+        const previousPeriodStart = validTimestamp(previous.periodStart) ||
+          (validTimestamp(previous.attemptedAt)
+            ? getRollingPaymentPeriod(normalizedEnrolledAt, previous.attemptedAt).periodStart
+            : null);
+        const previousIsCurrentPeriod = previousPeriodStart === periodStart;
+        const previousForPeriod = previousIsCurrentPeriod ? previous : {};
         const previousAttemptTime = Date.parse(previous.attemptedAt || '');
-        const attemptIsActive = previous.inProgress &&
+        const attemptIsActive = previousIsCurrentPeriod &&
+          previous.inProgress &&
           Number.isFinite(previousAttemptTime) &&
           Date.now() - previousAttemptTime < PAYMENT_INFORMATION_DELIVERY_LEASE_MS;
-        if (attemptIsActive || (!force && previous.attemptedAt)) return null;
+        if (attemptIsActive ||
+            (skipIfSent && previousIsCurrentPeriod && previous.sentAt) ||
+            (!force && previousIsCurrentPeriod && previous.attemptedAt)) return null;
 
         const attemptId = randomUUID();
         record.paymentInformationDelivery = {
-          ...previous,
+          ...previousForPeriod,
+          periodStart,
           attemptedAt: normalizedAttemptedAt,
           attemptId,
           inProgress: true,
@@ -429,7 +452,11 @@ export function createStudentPaymentLedger(filePath = STUDENT_PAYMENT_LEDGER_FIL
           }
           return {
             studentKey,
-            paymentInformationDelivery: getPaymentInformationDelivery(record),
+            paymentInformationDelivery: getPaymentInformationDelivery(
+              record,
+              normalizedEnrolledAt,
+              now
+            ),
             payment: {
               studentKey,
               enrolledAt: record?.enrolledAt || normalizedEnrolledAt,

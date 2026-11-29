@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pipeline } from 'node:stream';
+import { Transform, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
   constants as zlibConstants,
@@ -30,6 +30,7 @@ import {
 import { inferContactGender } from './contact_gender.js';
 import { CONTACT_GENDER_FILE, createContactGenderStore } from './contact_gender_store.js';
 import {
+  buildTelegramConfirmedNameGenderLookup,
   getTelegramStudentGender,
   personalizeTelegramMessage
 } from './telegram_student_gender.js';
@@ -122,6 +123,7 @@ import {
   readTelegramGroupMemberHistory,
   OVERVIEW_WORKBOOK_FILE
 } from './overview_workbook.js';
+import { createTelegramSummaryWorkbook } from './telegram_report_workbook.js';
 import {
   createGoogleSheetsOverviewManager,
   OVERVIEW_GOOGLE_SHEET_STATE_FILE
@@ -155,6 +157,7 @@ import {
 import {
   LESSON_MEDIA_DIR,
   MAX_LESSON_VIDEO_BYTES,
+  MAX_LESSON_SOURCE_NOTES_LENGTH,
   listCurriculumOverview,
   getGradeCurriculum,
   saveLesson,
@@ -162,6 +165,7 @@ import {
   reorderLessons,
   saveGradeMetadata,
   saveLessonVideo,
+  sanitizeVideoFileName,
   deleteUnusedLessonVideo
 } from './curriculum_manager.js';
 
@@ -201,6 +205,8 @@ const MAX_SEARCH_LENGTH = 120;
 const MAX_CONVERSATION_MESSAGES = 100;
 const DEFAULT_CONTACT_PAGE_SIZE = 50;
 const MAX_HISTORICAL_PAYMENT_RECEIPT_BYTES = 10 * 1024 * 1024;
+const MAX_LESSON_VIDEO_UPLOAD_BYTES = 1024 * 1024 * 1024;
+const LESSON_VIDEO_COMPRESSED_TARGET_MB = 47;
 const ACTIVITY_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 function readJsonFile(filePath) {
@@ -371,6 +377,104 @@ function readBinaryRequestBody(req, maxBytes) {
   });
 }
 
+function streamBinaryRequestBodyToFile(req, filePath, maxBytes) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const sizeLimiter = new Transform({
+      transform(chunk, encoding, callback) {
+        size += chunk.length;
+        if (size > maxBytes) {
+          callback(new Error(
+            `Original video exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB upload limit.`
+          ));
+          return;
+        }
+        callback(null, chunk);
+      }
+    });
+    pipeline(
+      req,
+      sizeLimiter,
+      fs.createWriteStream(filePath, { flags: 'wx' }),
+      error => error ? reject(error) : resolve(size)
+    );
+  });
+}
+
+function compressLessonVideoFile(sourcePath, outputPath, onProgress = () => {}) {
+  const pythonExecutable = process.env.PYTHON ||
+    (process.platform === 'win32' ? 'python' : 'python3');
+  const scriptPath = path.join(ROOT_DIR, 'compress_video.py');
+  return new Promise((resolve, reject) => {
+    const child = spawn(pythonExecutable, [
+      scriptPath,
+      '--input', sourcePath,
+      '--output', outputPath,
+      '--target-mb', String(LESSON_VIDEO_COMPRESSED_TARGET_MB)
+    ], {
+      cwd: ROOT_DIR,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let stdout = '';
+    let stdoutBuffer = '';
+    let stderr = '';
+    let timedOut = false;
+    const appendOutput = (current, chunk) => `${current}${chunk.toString()}`.slice(-8192);
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, 30 * 60 * 1000);
+    child.stdout.on('data', chunk => {
+      const text = chunk.toString();
+      stdout = appendOutput(stdout, chunk);
+      stdoutBuffer += text;
+      const lines = stdoutBuffer.split(/\r?\n/);
+      stdoutBuffer = lines.pop() || '';
+      for (const line of lines) {
+        let progress;
+        try {
+          progress = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (progress.type === 'progress' &&
+            Number.isFinite(progress.percent) &&
+            Number.isInteger(progress.attempt) &&
+            Number.isInteger(progress.pass)) {
+          onProgress({
+            percent: progress.percent,
+            attempt: progress.attempt,
+            pass: progress.pass
+          });
+        }
+      }
+    });
+    child.stderr.on('data', chunk => { stderr = appendOutput(stderr, chunk); });
+    child.on('error', error => {
+      clearTimeout(timeout);
+      if (error.code === 'ENOENT') {
+        reject(new Error(
+          'Automatic compression requires Python 3 and FFmpeg/ffprobe on the dashboard host.'
+        ));
+        return;
+      }
+      reject(new Error(`Could not start video compression: ${error.message}`));
+    });
+    child.on('close', code => {
+      clearTimeout(timeout);
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const output = `${stderr}\n${stdout}`.trim();
+      reject(new Error(timedOut
+        ? 'Video compression timed out after 30 minutes.'
+        : output || `Video compression failed with exit code ${code}.`));
+    });
+  });
+}
+
 function readJsonFileOr(filePath, fallback) {
   return fs.existsSync(filePath) ? readJsonFile(filePath) : fallback;
 }
@@ -530,6 +634,82 @@ function getTelegramUniqueJoinCountsByDate(progress, timeZone, now) {
     joinsByDate.set(date, (joinsByDate.get(date) || 0) + 1);
   }
   return joinsByDate;
+}
+
+function getTelegramReportPeriod(uniqueStudents, timeZone, now, dates) {
+  const dateSet = new Set(dates);
+  const activeByDate = new Map(dates.map(date => [date, new Set()]));
+  const joinsByDate = new Map(dates.map(date => [date, 0]));
+  const lessonCompletionsByDate = new Map(dates.map(date => [date, 0]));
+  const activeStudents = new Set();
+
+  for (const { student, studentKey } of uniqueStudents) {
+    const userId = String(student.telegramUserId || studentKey.split(':').at(-1));
+    const joinedAt = Date.parse(student.groupJoinedAt || '');
+    if (Number.isFinite(joinedAt) && joinedAt <= now) {
+      const date = calendarDateKey(joinedAt, timeZone);
+      if (dateSet.has(date)) joinsByDate.set(date, joinsByDate.get(date) + 1);
+    }
+
+    for (const timestamp of telegramActivityTimestamps(student)) {
+      if (timestamp > now) continue;
+      const date = calendarDateKey(timestamp, timeZone);
+      if (!dateSet.has(date)) continue;
+      activeByDate.get(date).add(userId);
+      activeStudents.add(userId);
+    }
+
+    if (Array.isArray(student.lessonCompletionTimestamps)) {
+      for (const timestamp of student.lessonCompletionTimestamps) {
+        const completedAt = Date.parse(timestamp);
+        if (!Number.isFinite(completedAt) || completedAt > now) continue;
+        const date = calendarDateKey(completedAt, timeZone);
+        if (dateSet.has(date)) {
+          lessonCompletionsByDate.set(
+            date,
+            lessonCompletionsByDate.get(date) + 1
+          );
+        }
+      }
+    }
+  }
+
+  const dailyStats = dates.map(date => ({
+    date,
+    joins: joinsByDate.get(date),
+    activeLearners: activeByDate.get(date).size,
+    lessonCompletions: lessonCompletionsByDate.get(date)
+  }));
+  const activeLearnerDays = dailyStats.reduce(
+    (total, day) => total + day.activeLearners,
+    0
+  );
+  const joinWeekdayHours = getTelegramJoinPeaksByWeekday(
+    uniqueStudents.map(({ student }) => ({
+      joinedAt: Date.parse(student.groupJoinedAt || '') <= now
+        ? student.groupJoinedAt
+        : ''
+    })),
+    timeZone,
+    dates[0],
+    dates.at(-1)
+  );
+  return {
+    startDate: dates[0],
+    endDate: dates.at(-1),
+    joins: dailyStats.reduce((total, day) => total + day.joins, 0),
+    activeLearners: activeStudents.size,
+    activeLearnerDays,
+    averageDailyActiveLearners: dates.length
+      ? Math.round(activeLearnerDays / dates.length * 10) / 10
+      : 0,
+    lessonCompletions: dailyStats.reduce(
+      (total, day) => total + day.lessonCompletions,
+      0
+    ),
+    joinWeekdayHours,
+    dailyStats
+  };
 }
 
 function addLessonCompletionStats(gradeCurriculum, studentsProgress) {
@@ -860,6 +1040,31 @@ async function handleDirectMessagePost(req, res, readData, messageRequestsFile) 
 
 function lessonForStudent(student, lessons) {
   return lessons[student.grade]?.lessons?.[student.currentLessonIndex] || null;
+}
+
+function getTelegramTrackLesson(grade, track, lessonId) {
+  const lessonList = track === 'grammar'
+    ? grade?.lessons
+    : track === 'spine'
+      ? grade?.standaloneLessons
+      : track === 'literature'
+        ? grade?.collections?.treasure_island?.lessons
+        : null;
+  return Array.isArray(lessonList)
+    ? lessonList.find(lesson => lesson?.id === lessonId) || null
+    : null;
+}
+
+function getLessonTaskVersion(lesson) {
+  const taskDefinition = [lesson.taskMessage, lesson.answerKey];
+  if (typeof lesson.sourceNotes === 'string' && lesson.sourceNotes.trim()) {
+    taskDefinition.push(lesson.sourceNotes.trim());
+  }
+  return createHash('sha256')
+    .update(JSON.stringify(lesson.hasExercise === false
+      ? [lesson.id, 'video-only']
+      : taskDefinition))
+    .digest('hex');
 }
 
 function getCurrentLessonNumber(student, lessons) {
@@ -1214,6 +1419,22 @@ export function listDashboardStudentProgress(
         student.telegramLessonTracks[submissionTrack].completedLessonIds.includes(submission?.lessonId));
     const submissionChecked = Number.isFinite(Date.parse(submission?.checkedAt || '')) ||
       Boolean(submissionEvaluated);
+    const submissionLesson = getTelegramTrackLesson(
+      data.lessons[student.grade],
+      submissionTrack,
+      submission?.lessonId
+    );
+    const submissionTaskVersionMatches = submissionLesson &&
+      Array.isArray(submissionLesson.answerKey) &&
+      submission?.taskVersion === getLessonTaskVersion(submissionLesson);
+    const manualReviewQuestionNumbers = submissionMatchesActiveTask &&
+      submissionTaskVersionMatches &&
+      Array.isArray(submission?.reviewQuestionNumbers)
+      ? [...new Set(submission.reviewQuestionNumbers.filter(number =>
+          Number.isInteger(number) && number >= 1 &&
+          number <= Math.min(50, submissionLesson.answerKey.length)))]
+        .sort((left, right) => left - right)
+      : [];
     return {
       jid: key,
       platform: 'Telegram',
@@ -1248,6 +1469,8 @@ export function listDashboardStudentProgress(
       lessonsCompleted: student.lessonsCompleted || 0,
       ...lessonCompletion,
       ...exerciseScore,
+      needsTeacherReview: manualReviewQuestionNumbers.length > 0,
+      manualReviewQuestionNumbers,
       lastTaskSubmissionAt: student.lastTaskSubmission?.submittedAt || null,
       lastTaskSubmission: typeof student.lastTaskSubmission?.text === 'string' &&
           typeof student.lastTaskSubmission?.submittedAt === 'string'
@@ -1257,8 +1480,10 @@ export function listDashboardStudentProgress(
               ?.find(item => item?.id === student.lastTaskSubmission.lessonId)?.title ||
               student.lastTaskSubmission.lessonId ||
               'Lesson',
+            track: submissionTrack,
             text: student.lastTaskSubmission.text.slice(0, 4096),
             submittedAt: student.lastTaskSubmission.submittedAt,
+            reviewQuestionNumbers: manualReviewQuestionNumbers,
             checkedAt: Number.isFinite(Date.parse(submission.checkedAt || ''))
               ? submission.checkedAt
               : null,
@@ -2256,7 +2481,9 @@ function proxyDashboardRequest(req, res, target, bridgeToken, remoteCa) {
     upstreamResponse.pipe(res);
   });
 
-  upstreamRequest.setTimeout(30_000, () => {
+  const isLessonVideoUpload = req.method === 'POST' &&
+    upstreamUrl.pathname === '/api/admin/curriculum/video';
+  upstreamRequest.setTimeout(isLessonVideoUpload ? 45 * 60 * 1000 : 30_000, () => {
     upstreamRequest.destroy(new Error('Remote dashboard request timed out.'));
   });
   upstreamRequest.on('error', error => {
@@ -2313,7 +2540,10 @@ function streamDashboardHtml(htmlPath, res, encoding) {
   });
 }
 
+const TRUSTED_DASHBOARD_BRIDGE = Symbol('trustedDashboardBridge');
+
 function isSameOriginLoopbackRequest(req) {
+  if (req[TRUSTED_DASHBOARD_BRIDGE] === true) return true;
   const origin = req.headers.origin;
   const host = req.headers.host;
   if (!origin || !host) return false;
@@ -2539,7 +2769,43 @@ function filterTelegramGroupRosterByJoinDate(groupRoster, { joinedAfter, joinedB
   });
 }
 
-async function handleTelegramUserBroadcastPost(req, res, progressFile, broadcastFiles, groupId) {
+function getTelegramPaymentReminderRecipients(progress, groupId, studentPaymentLedger) {
+  const paymentStudents = [];
+  for (const [studentKey, student] of Object.entries(progress || {})) {
+    if (!isTelegramAnnouncementRecipient(student, groupId) ||
+        !Number.isSafeInteger(student.lessonsCompleted) ||
+        student.lessonsCompleted < 3) continue;
+    const enrolledAt = getLessonPaymentStartAt(student);
+    if (enrolledAt) paymentStudents.push({ studentKey, enrolledAt });
+  }
+  const paymentByStudent = new Map(
+    studentPaymentLedger.getCurrentForStudents(paymentStudents)
+      .map(current => [current.studentKey, current])
+  );
+  return paymentStudents
+    .filter(({ studentKey }) => {
+      const current = paymentByStudent.get(studentKey);
+      return ['unpaid', 'rejected'].includes(current?.payment?.status) &&
+        !current.paymentInformationDelivery?.sentAt &&
+        !current.paymentInformationDelivery?.inProgress;
+    })
+    .map(({ studentKey }) => {
+      const student = progress[studentKey];
+      return {
+        userId: String(student.telegramUserId),
+        name: student.name || student.telegramUsername || `Telegram user ${student.telegramUserId}`
+      };
+    });
+}
+
+async function handleTelegramUserBroadcastPost(
+  req,
+  res,
+  progressFile,
+  broadcastFiles,
+  groupId,
+  studentPaymentLedger
+) {
   if (!isSameOriginLoopbackRequest(req)) {
     sendJson(res, 403, { error: 'Telegram account broadcasts are only accepted from this local dashboard.' });
     return;
@@ -2589,7 +2855,15 @@ async function handleTelegramUserBroadcastPost(req, res, progressFile, broadcast
       return;
     }
 
-    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    const paymentReminderAudience = body.audience === 'unpaid-students';
+    if (body.audience !== undefined &&
+        !['group-members', 'unpaid-students'].includes(body.audience)) {
+      sendJson(res, 400, { error: 'Choose a supported Telegram announcement audience.' });
+      return;
+    }
+    const text = paymentReminderAudience
+      ? STUDENT_PAYMENT_INFORMATION_MESSAGE
+      : typeof body.text === 'string' ? body.text.trim() : '';
     if (!text || text.length > 4096) {
       sendJson(res, 400, { error: 'Enter a message between 1 and 4,096 characters.' });
       return;
@@ -2650,9 +2924,19 @@ async function handleTelegramUserBroadcastPost(req, res, progressFile, broadcast
       })).filter(member =>
         (audienceFilter !== 'not-messaged-privately' || !member.hasPrivateChat) &&
         (audienceFilter !== 'online-only' || member.presence === 'online'))
-      : Object.values(progress)
+      : paymentReminderAudience
+        ? getTelegramPaymentReminderRecipients(progress, groupId, studentPaymentLedger)
+        : Object.values(progress)
         .filter(student => isTelegramAnnouncementRecipient(student, groupId))
         .map(student => ({ userId: String(student.telegramUserId) }));
+    if (paymentReminderAudience &&
+        (!Number.isSafeInteger(body.expectedCount) ||
+          body.expectedCount !== eligibleRecipients.length)) {
+      sendJson(res, 409, {
+        error: 'The unpaid-student list changed. Refresh the announcement preview and try again.'
+      });
+      return;
+    }
     if (body.personalized === true &&
         (!Number.isSafeInteger(body.expectedCount) || body.expectedCount !== eligibleRecipients.length)) {
       sendJson(res, 409, {
@@ -2701,6 +2985,7 @@ async function handleTelegramUserBroadcastPost(req, res, progressFile, broadcast
       text,
       ...(body.personalized === true ? { personalized: true } : {}),
       ...(groupMemberAudience ? { audience: 'group-members' } : {}),
+      ...(paymentReminderAudience ? { audience: 'unpaid-students' } : {}),
       ...(groupMemberAudience ? { audienceFilter } : {}),
       ...(groupMemberAudience && joinDateFilters.joinedAfter
         ? { joinedAfter: joinDateFilters.joinedAfter }
@@ -2868,6 +3153,19 @@ export function createAdminDashboardServer({
     : null;
   const dashboardRemoteCa = remoteCaFile ? fs.readFileSync(remoteCaFile) : null;
   let launchedAgent = null;
+  const lessonVideoUploadProgress = new Map();
+  const updateLessonVideoUploadProgress = (uploadId, progress, finished = false) => {
+    if (!uploadId) return;
+    const entry = { ...progress };
+    lessonVideoUploadProgress.set(uploadId, entry);
+    if (finished) {
+      setTimeout(() => {
+        if (lessonVideoUploadProgress.get(uploadId) === entry) {
+          lessonVideoUploadProgress.delete(uploadId);
+        }
+      }, 60_000).unref?.();
+    }
+  };
   const blockedContacts = createBlockedContactsStore(blockedContactsFile);
   const contactGenders = createContactGenderStore(contactGenderFile);
   const telegramStudentGenders = createTelegramStudentGenderStore(telegramStudentGenderFile);
@@ -3090,6 +3388,10 @@ export function createAdminDashboardServer({
       lessons: readJsonFile(lessonsFile)
     };
     const genderOverrides = telegramStudentGenders.list();
+    const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+      data.telegramProgress,
+      genderOverrides
+    );
     const progress = listDashboardStudentProgress(
       data,
       now,
@@ -3117,6 +3419,7 @@ export function createAdminDashboardServer({
     const latestSkipRequests = new Map();
     const latestSendRequests = new Map();
     const latestRegradeRequests = new Map();
+    const latestTeacherReviewRequests = new Map();
     const latestReminderRequests = new Map();
     const latestScoreMessageRequests = new Map();
     for (const request of lessonSkipQueues.Telegram.read()) {
@@ -3124,6 +3427,8 @@ export function createAdminDashboardServer({
         latestSendRequests.set(request.studentKey, request);
       } else if (request.requestType === 'regrade_task') {
         latestRegradeRequests.set(request.studentKey, request);
+      } else if (request.requestType === 'approve_task_review') {
+        latestTeacherReviewRequests.set(request.studentKey, request);
       } else if (request.requestType === 'manual_reminder') {
         latestReminderRequests.set(request.studentKey, request);
       } else if (request.requestType === 'score_message') {
@@ -3138,6 +3443,7 @@ export function createAdminDashboardServer({
         const request = latestSkipRequests.get(student.jid);
         const sendRequest = latestSendRequests.get(student.jid);
         const regradeRequest = latestRegradeRequests.get(student.jid);
+        const teacherReviewRequest = latestTeacherReviewRequests.get(student.jid);
         const reminderRequest = latestReminderRequests.get(student.jid);
         const scoreMessageRequest = latestScoreMessageRequests.get(student.jid);
         const sendActivity = sendRequest
@@ -3150,6 +3456,15 @@ export function createAdminDashboardServer({
             .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))[0]
           : null;
         const telegramStudent = data.telegramProgress[student.jid];
+        const telegramKeyGroupId = /^telegram:(-?\d+):\d+$/.exec(student.jid)?.[1] || '';
+        const telegramStateGroupId = typeof telegramStudent?.telegramChatId === 'string' ||
+          typeof telegramStudent?.telegramChatId === 'number'
+          ? String(telegramStudent.telegramChatId)
+          : '';
+        const telegramGroupId = telegramKeyGroupId === telegramStateGroupId
+          ? telegramKeyGroupId
+          : '';
+        const configuredGroupGrade = telegramGroupGrades.get(telegramGroupId);
         const telegramBotBlocked = blockedPrivateChatIds.has(
           String(telegramStudent?.telegramPrivateChatId || '')
         );
@@ -3163,6 +3478,13 @@ export function createAdminDashboardServer({
         );
         return {
           ...student,
+          telegramGroupId,
+          canShareScoreToGroup: Boolean(
+            telegramGroupId &&
+            telegramGroupId === telegramStateGroupId &&
+            configuredGroupGrade === student.grade &&
+            !['left', 'kicked', 'removed'].includes(student.groupMembershipStatus)
+          ),
           paymentVerified: paymentStatusByStudent.get(student.paymentKey) === 'paid',
           telegramBotBlocked,
           canReplyPrivately: student.canReplyPrivately && !telegramBotBlocked,
@@ -3170,7 +3492,11 @@ export function createAdminDashboardServer({
           canRegradeTask: student.canRegradeTask && !telegramBotBlocked,
           unread: latestStudentMessageAt > 0 &&
             latestStudentMessageAt > Number(telegramChatReadState[student.jid] || 0),
-          gender: getTelegramStudentGender(telegramStudent, genderOverrides[student.jid]),
+          gender: getTelegramStudentGender(
+            telegramStudent,
+            genderOverrides[student.jid],
+            knownNameGenders
+          ),
           genderOverride: genderOverrides[student.jid] || 'auto',
           telegramPresence: presenceIsFresh
             ? presenceByUserId.get(String(telegramStudent?.telegramUserId)) || 'unknown'
@@ -3231,7 +3557,21 @@ export function createAdminDashboardServer({
                 status: regradeRequest.status,
                 error: regradeRequest.error
               }
-            : null
+            : null,
+          teacherReviewRequest:
+            teacherReviewRequest &&
+            teacherReviewRequest.submittedAt === student.lastTaskSubmission?.submittedAt
+              ? {
+                  status: teacherReviewRequest.status,
+                  error: teacherReviewRequest.error
+                }
+              : null,
+          canApproveTeacherReview: Boolean(
+            student.platform === 'Telegram' &&
+            student.needsTeacherReview &&
+            student.canReplyPrivately &&
+            !telegramBotBlocked
+          )
         };
       })
     };
@@ -3305,6 +3645,7 @@ export function createAdminDashboardServer({
     telegramDashboardChatRepliesFile,
     telegramUserBroadcastFiles.requests,
     telegramUserBroadcastFiles.state,
+    telegramStudentGenderFile,
     paymentLedgerFile,
     historicalPaymentReceiptsFile,
     paymentLabelsFile,
@@ -3320,6 +3661,7 @@ export function createAdminDashboardServer({
 
   let changeTimer = null;
   let workbookRefreshTimer = null;
+  let overviewWorkbookRefreshTimer = null;
   const watchers = [];
   const publishChanges = () => {
     changeTimer = null;
@@ -3354,12 +3696,17 @@ export function createAdminDashboardServer({
           const sumClassStatistics = key => telegramClasses.reduce((total, classStats) =>
             total + classStats[key], 0);
           const genderOverrides = telegramStudentGenders.list();
+          const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+            telegramProgress,
+            genderOverrides
+          );
           const telegramGenderStatistics = uniqueTelegramRecords.reduce((counts, record) => {
             const studentKey =
               `telegram:${record.student.telegramChatId}:${record.student.telegramUserId || record.userId}`;
             const gender = getTelegramStudentGender(
               record.student,
-              genderOverrides[studentKey]
+              genderOverrides[studentKey],
+              knownNameGenders
             ).value;
             counts[['female', 'male'].includes(gender) ? gender : 'unknown'] += 1;
             return counts;
@@ -3445,6 +3792,30 @@ export function createAdminDashboardServer({
       onUpdated: () => scheduleChange(path.basename(studentWorkbookFile))
     })
     : null;
+  const overviewWorkbookSourceFiles = new Set([
+    telegramProgressFile,
+    lessonsFile,
+    telegramStudentGenderFile,
+    telegramUserBroadcastFiles.state
+  ].map(filePath => path.basename(filePath)));
+  const scheduleWorkbookRefreshes = changedFiles => {
+    if (studentWorkbook && changedFiles.some(fileName =>
+      STUDENT_WORKBOOK_SOURCE_FILES.has(fileName))) {
+      if (workbookRefreshTimer) clearTimeout(workbookRefreshTimer);
+      workbookRefreshTimer = setTimeout(() => {
+        workbookRefreshTimer = null;
+        studentWorkbook.refresh();
+      }, 250);
+    }
+    if (overviewWorkbook && changedFiles.some(fileName =>
+      overviewWorkbookSourceFiles.has(fileName))) {
+      if (overviewWorkbookRefreshTimer) clearTimeout(overviewWorkbookRefreshTimer);
+      overviewWorkbookRefreshTimer = setTimeout(() => {
+        overviewWorkbookRefreshTimer = null;
+        overviewWorkbook.refresh();
+      }, 250);
+    }
+  };
 
   for (const [directory, fileNames] of watchedDirectories) {
     try {
@@ -3456,14 +3827,8 @@ export function createAdminDashboardServer({
           }
           for (const fileName of fileNames) {
             scheduleChange(fileName);
-            if (studentWorkbook && STUDENT_WORKBOOK_SOURCE_FILES.has(fileName)) {
-              if (workbookRefreshTimer) clearTimeout(workbookRefreshTimer);
-              workbookRefreshTimer = setTimeout(() => {
-                workbookRefreshTimer = null;
-                studentWorkbook.refresh();
-              }, 250);
-            }
           }
+          scheduleWorkbookRefreshes([...fileNames]);
           return;
         }
         const fileName = changedName.toString();
@@ -3473,13 +3838,7 @@ export function createAdminDashboardServer({
             cachedDashboardData = null;
           }
           scheduleChange(fileName);
-          if (studentWorkbook && STUDENT_WORKBOOK_SOURCE_FILES.has(fileName)) {
-            if (workbookRefreshTimer) clearTimeout(workbookRefreshTimer);
-            workbookRefreshTimer = setTimeout(() => {
-              workbookRefreshTimer = null;
-              studentWorkbook.refresh();
-            }, 250);
-          }
+          scheduleWorkbookRefreshes([fileName]);
         }
       });
       watcher.on('error', error => {
@@ -3509,6 +3868,9 @@ export function createAdminDashboardServer({
       req.headers['x-dashboard-bridge-token'],
       dashboardBridgeToken
     );
+    if (isTrustedBridgeRequest && isDashboardApi) {
+      req[TRUSTED_DASHBOARD_BRIDGE] = true;
+    }
 
     if (dashboardBridgeToken && isDashboardApi && !isTrustedBridgeRequest) {
       sendJson(res, 401, { error: 'Dashboard bridge authentication required.' });
@@ -4036,6 +4398,179 @@ export function createAdminDashboardServer({
       return;
     }
 
+    if (req.method === 'GET' && [
+      '/api/admin/telegram-report',
+      '/api/admin/telegram-report.xlsx'
+    ].includes(requestUrl.pathname)) {
+      const downloadWorkbook = requestUrl.pathname.endsWith('.xlsx');
+      const period = downloadWorkbook
+        ? 'weekly'
+        : requestUrl.searchParams.get('period') || 'weekly';
+      const periodDays = new Map([
+        ['daily', 1],
+        ['weekly', 7],
+        ['monthly', 30],
+        ['annual', 365]
+      ]).get(period);
+      if (periodDays === undefined) {
+        sendJson(res, 400, { error: 'Choose daily, weekly, monthly, or annual.' });
+        return;
+      }
+
+      const timeZone = requestUrl.searchParams.get('timeZone') || 'UTC';
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone });
+      } catch {
+        sendJson(res, 400, { error: 'A valid time zone is required.' });
+        return;
+      }
+
+      try {
+        const now = Date.now();
+        const endDate = calendarDateKey(now, timeZone);
+        const dates = getCalendarDatesEndingAt(endDate, periodDays);
+        const previousEndDate = new Date(
+          Date.parse(`${dates[0]}T00:00:00.000Z`) - 24 * 60 * 60 * 1000
+        ).toISOString().slice(0, 10);
+        const previousDates = getCalendarDatesEndingAt(previousEndDate, periodDays);
+        const telegramProgress = readJsonFileOr(telegramProgressFile, {});
+        const uniqueStudents = getTelegramUniqueStudentRecords(telegramProgress);
+        const currentPeriod = getTelegramReportPeriod(uniqueStudents, timeZone, now, dates);
+        const previousPeriod = getTelegramReportPeriod(
+          uniqueStudents,
+          timeZone,
+          now,
+          previousDates
+        );
+        const lessons = readJsonFile(lessonsFile);
+        const classStatistics = getTelegramClassStatistics(
+          telegramProgress,
+          lessons,
+          telegramGroupGrades,
+          now,
+          timeZone
+        );
+        const genderOverrides = telegramStudentGenders.list();
+        const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+          telegramProgress,
+          genderOverrides
+        );
+        const genderStatistics = uniqueStudents.reduce((counts, record) => {
+          const gender = getTelegramStudentGender(
+            record.student,
+            genderOverrides[record.studentKey],
+            knownNameGenders
+          ).value;
+          counts[['female', 'male'].includes(gender) ? gender : 'unknown'] += 1;
+          return counts;
+        }, { female: 0, male: 0, unknown: 0 });
+        const statusCounts = uniqueStudents.reduce((counts, { student }) => {
+          if (student.status === 'awaiting_task') counts.awaitingTask += 1;
+          else if (student.status === 'awaiting_reattempt') counts.awaitingReattempt += 1;
+          else if (student.status === 'completed') counts.completed += 1;
+          return counts;
+        }, { awaitingTask: 0, awaitingReattempt: 0, completed: 0 });
+        const telegramAccountState = readJsonFileOr(telegramUserBroadcastFiles.state, {});
+        const onlineCountUpdatedAt = Date.parse(
+          telegramAccountState.onlineGroupMembersUpdatedAt || ''
+        );
+        const onlineCountIsFresh = Number.isSafeInteger(
+          telegramAccountState.onlineGroupMembersCount
+        ) && telegramAccountState.onlineGroupMembersCount >= 0 &&
+          Number.isFinite(onlineCountUpdatedAt) &&
+          now >= onlineCountUpdatedAt &&
+          now - onlineCountUpdatedAt <= TELEGRAM_PRESENCE_MAX_AGE_MS;
+        Promise.all([
+          getTelegramGroupMemberCount(),
+          telegramGroupMemberHistoryFile
+            ? readTelegramGroupMemberHistory(telegramGroupMemberHistoryFile)
+            : []
+        ]).then(([memberCount, allGroupMemberHistory]) => {
+          const currentDateSet = new Set(dates);
+          const groupMemberHistory = allGroupMemberHistory.filter(snapshot =>
+            currentDateSet.has(snapshot.date));
+          const periodLabels = new Map([
+            ['daily', 'Today'],
+            ['weekly', 'Last 7 days'],
+            ['monthly', 'Last 30 days'],
+            ['annual', 'Last 365 days']
+          ]);
+          const report = {
+            period,
+            periodDays,
+            periodLabel: periodLabels.get(period),
+            timeZone,
+            generatedAt: new Date(now).toISOString(),
+            current: currentPeriod,
+            previous: previousPeriod,
+            currentStats: {
+              totalGroupMembers: memberCount.count,
+              memberCountUpdatedAt: memberCount.updatedAt,
+              memberCountStatus: memberCount.count === null
+                ? process.env.TELEGRAM_BOT_TOKEN?.trim() && telegramGroupId
+                  ? 'unavailable'
+                  : 'not_configured'
+                : 'available',
+              untrackedGroupMembers: Number.isSafeInteger(memberCount.count)
+                ? Math.max(0, memberCount.count - uniqueStudents.length)
+                : null,
+              trackedLearners: uniqueStudents.length,
+              onlineGroupMembers: onlineCountIsFresh
+                ? telegramAccountState.onlineGroupMembersCount
+                : null,
+              onlineGroupMembersStatus: onlineCountIsFresh
+                ? 'available'
+                : Number.isFinite(onlineCountUpdatedAt) ? 'stale' : 'unavailable',
+              genderStatistics,
+              statusCounts,
+              lifetimeLessonCompletions: classStatistics.reduce(
+                (total, classStats) => total + classStats.lessonsCompleted, 0
+              ),
+              lessonCompletionsLast7Days: classStatistics.reduce(
+                (total, classStats) => total + classStats.lessonCompletionsLast7Days, 0
+              ),
+              classStatistics,
+              configuredLessons: Object.values(lessons)
+                .reduce((count, grade) =>
+                  count + (Array.isArray(grade.lessons) ? grade.lessons.length : 0), 0)
+            },
+            groupMemberHistory
+          };
+          if (!downloadWorkbook) {
+            sendJson(res, 200, report);
+            return;
+          }
+          createTelegramSummaryWorkbook(report).then(({ buffer }) => {
+            const filename = period === 'weekly'
+              ? `telegram-weekly-summary-${report.current.endDate}.xlsx`
+              : `telegram-${period}-summary-${report.current.endDate}.xlsx`;
+            res.writeHead(200, {
+              'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'Content-Disposition': `attachment; filename="${filename}"`,
+              'Content-Length': buffer.length,
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff'
+            });
+            res.end(buffer);
+          }).catch(error => {
+            console.error('[Admin Dashboard] Could not build Telegram summary workbook:', error.message);
+            if (!res.headersSent) {
+              sendJson(res, 500, { error: 'Could not generate the Telegram summary workbook.' });
+            }
+          });
+        }).catch(error => {
+          console.error('[Admin Dashboard] Could not generate Telegram summary report:', error.message);
+          if (!res.headersSent) {
+            sendJson(res, 500, { error: 'Could not generate the Telegram summary report.' });
+          }
+        });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not generate Telegram summary report:', error.message);
+        sendJson(res, 500, { error: 'Could not generate the Telegram summary report.' });
+      }
+      return;
+    }
+
     if (req.method === 'GET' && requestUrl.pathname === '/api/admin/telegram-stats') {
       const timeZone = requestUrl.searchParams.get('timeZone') || 'UTC';
       try {
@@ -4409,14 +4944,40 @@ export function createAdminDashboardServer({
       return;
     }
 
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/curriculum/video-progress') {
+      const uploadId = requestUrl.searchParams.get('id') || '';
+      if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(uploadId)) {
+        sendJson(res, 400, { error: 'A valid upload ID is required.' });
+        return;
+      }
+      const progress = lessonVideoUploadProgress.get(uploadId);
+      sendJson(res, 200, progress
+        ? {
+            phase: progress.phase,
+            percent: progress.percent,
+            ...(progress.attempt ? { attempt: progress.attempt } : {}),
+            ...(progress.pass ? { pass: progress.pass } : {})
+          }
+        : { phase: 'pending', percent: 0 });
+      return;
+    }
+
     if (req.method === 'POST' && requestUrl.pathname === '/api/admin/curriculum/video') {
       if (!isSameOriginLoopbackRequest(req)) {
         sendJson(res, 403, { error: 'Media can only be uploaded from this local dashboard.' });
         return;
       }
+      const uploadId = req.headers['x-upload-id'] || '';
+      if (uploadId && !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(uploadId)) {
+        sendJson(res, 400, { error: 'Invalid video upload ID.' });
+        return;
+      }
       const contentLength = Number(req.headers['content-length']);
-      if (Number.isFinite(contentLength) && contentLength > MAX_LESSON_VIDEO_BYTES) {
-        sendJson(res, 413, { error: `Video exceeds the ${Math.round(MAX_LESSON_VIDEO_BYTES / (1024 * 1024))} MB size limit.` });
+      if (Number.isFinite(contentLength) && contentLength > MAX_LESSON_VIDEO_UPLOAD_BYTES) {
+        sendJson(res, 413, {
+          error: `Original video exceeds the ${Math.round(MAX_LESSON_VIDEO_UPLOAD_BYTES / (1024 * 1024))} MB upload limit.`
+        });
         return;
       }
       let gradeKey;
@@ -4434,6 +4995,93 @@ export function createAdminDashboardServer({
         sendJson(res, 400, { error: 'Grade key is required.' });
         return;
       }
+      if (Number.isFinite(contentLength) && contentLength > MAX_LESSON_VIDEO_BYTES) {
+        let safeOriginalName;
+        try {
+          safeOriginalName = sanitizeVideoFileName(fileName);
+        } catch (error) {
+          sendJson(res, 400, { error: error.message });
+          return;
+        }
+        updateLessonVideoUploadProgress(uploadId, { phase: 'uploading', percent: 0 });
+        void (async () => {
+          let temporaryDirectory;
+          try {
+            fs.mkdirSync(lessonMediaDirectory, { recursive: true });
+            temporaryDirectory = fs.mkdtempSync(path.join(lessonMediaDirectory, '.upload-'));
+            const sourcePath = path.join(
+              temporaryDirectory,
+              `original${path.extname(safeOriginalName)}`
+            );
+            const compressedPath = path.join(temporaryDirectory, 'compressed.mp4');
+            const originalSizeBytes = await streamBinaryRequestBodyToFile(
+              req,
+              sourcePath,
+              MAX_LESSON_VIDEO_UPLOAD_BYTES
+            );
+            updateLessonVideoUploadProgress(uploadId, {
+              phase: 'compressing',
+              percent: 0
+            });
+            await compressLessonVideoFile(sourcePath, compressedPath, progress => {
+              updateLessonVideoUploadProgress(uploadId, {
+                phase: 'compressing',
+                ...progress
+              });
+            });
+            const compressedBuffer = fs.readFileSync(compressedPath);
+            const compressedFileName =
+              `${path.parse(safeOriginalName).name}_compressed.mp4`;
+            const result = saveLessonVideo({
+              gradeKey,
+              collectionId,
+              fileName: compressedFileName,
+              buffer: compressedBuffer,
+              mediaDir: lessonMediaDirectory
+            });
+            scheduleChange(path.basename(lessonsFile));
+            updateLessonVideoUploadProgress(uploadId, {
+              phase: 'complete',
+              percent: 100
+            }, true);
+            sendJson(res, 201, {
+              ...result,
+              compressed: true,
+              originalSizeBytes
+            });
+          } catch (error) {
+            updateLessonVideoUploadProgress(uploadId, {
+              phase: 'error',
+              percent: 0
+            }, true);
+            console.error('[Admin Dashboard] Could not compress and upload lesson video:', error.message);
+            const status = /Original video exceeds the \d+ MB upload limit/.test(error.message)
+              ? 413
+              : /requires Python 3 and FFmpeg\/ffprobe|FFmpeg and ffprobe are required/.test(error.message)
+                ? 503
+                : /valid video file name|not supported|collection is not available|Grade key/.test(error.message)
+                  ? 400
+                  : 422;
+            const compressionFailure = /Compression failed:\s*([^\r\n]+)/.exec(error.message)?.[1];
+            const message = status === 503
+              ? error.message
+              : status === 413 || status === 400
+                ? error.message
+                : `Automatic video compression failed: ${compressionFailure || 'check the source video and available disk space, then retry.'}`;
+            sendJson(res, status, { error: message });
+          } finally {
+            if (temporaryDirectory) {
+              try {
+                fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+              } catch (error) {
+                console.error('[Admin Dashboard] Could not remove temporary video upload files:', error.message);
+              }
+            }
+          }
+        })();
+        return;
+      }
+      updateLessonVideoUploadProgress(uploadId, { phase: 'uploading', percent: 0 });
       readBinaryRequestBody(req, MAX_LESSON_VIDEO_BYTES).then(buffer => {
         const result = saveLessonVideo({
           gradeKey,
@@ -4443,8 +5091,16 @@ export function createAdminDashboardServer({
           mediaDir: lessonMediaDirectory
         });
         scheduleChange(path.basename(lessonsFile));
+        updateLessonVideoUploadProgress(uploadId, {
+          phase: 'complete',
+          percent: 100
+        }, true);
         sendJson(res, 201, result);
       }).catch(error => {
+        updateLessonVideoUploadProgress(uploadId, {
+          phase: 'error',
+          percent: 0
+        }, true);
         const status = /exceeds the limit/i.test(error.message) ? 413 : 400;
         console.error('[Admin Dashboard] Could not upload lesson video:', error.message);
         sendJson(res, status, { error: error.message });
@@ -4482,12 +5138,14 @@ export function createAdminDashboardServer({
       readRequestBody(req).then(async body => {
         if (typeof body?.taskMessage !== 'string' ||
             (typeof body?.notes !== 'undefined' && typeof body.notes !== 'string')) {
-          sendJson(res, 400, { error: 'Lesson questions and optional supporting notes are required.' });
+          sendJson(res, 400, { error: 'Lesson questions and optional video source notes are required.' });
           return;
         }
         if (!body.taskMessage.trim() || body.taskMessage.length > 12_000 ||
-            (body.notes || '').length > 8_000) {
-          sendJson(res, 400, { error: 'Questions must be 1-12,000 characters; supporting notes may be up to 8,000 characters.' });
+            (body.notes || '').length > MAX_LESSON_SOURCE_NOTES_LENGTH) {
+          sendJson(res, 400, {
+            error: `Questions must be 1-12,000 characters; source notes may be up to ${MAX_LESSON_SOURCE_NOTES_LENGTH.toLocaleString()} characters.`
+          });
           return;
         }
         try {
@@ -4690,6 +5348,9 @@ export function createAdminDashboardServer({
         const progress = readJsonFileOr(telegramProgressFile, {});
         const optedInStudents = Object.values(progress)
           .filter(student => isTelegramAnnouncementRecipient(student, telegramGroupId));
+        const paymentReminderCount = requestUrl.searchParams.get('includePaymentReminderCount') === 'true'
+          ? getTelegramPaymentReminderRecipients(progress, telegramGroupId, studentPaymentLedger).length
+          : null;
         const recipientOffset = Number(requestUrl.searchParams.get('offset') || 0);
         if (!Number.isSafeInteger(recipientOffset) || recipientOffset < 0) {
           sendJson(res, 400, { error: 'Recipient offset must be a non-negative integer.' });
@@ -4861,6 +5522,7 @@ export function createAdminDashboardServer({
         });
         sendJson(res, 200, {
           optedInCount: optedInStudents.length,
+          ...(paymentReminderCount !== null ? { paymentReminderCount } : {}),
           ...(requestUrl.searchParams.get('audience') === 'group-members' ? {
             groupMemberCount: filteredGroupRoster.length,
             allGroupMemberCount: groupRoster.length,
@@ -4915,7 +5577,8 @@ export function createAdminDashboardServer({
         res,
         telegramProgressFile,
         telegramUserBroadcastFiles,
-        telegramGroupId
+        telegramGroupId,
+        studentPaymentLedger
       );
       return;
     }
@@ -5989,9 +6652,15 @@ export function createAdminDashboardServer({
           return;
         }
         try {
+          const genderOverrides = telegramStudentGenders.list();
+          const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+            readJsonFileOr(telegramProgressFile, {}),
+            genderOverrides
+          );
           const gender = getTelegramStudentGender(
             studentProgress,
-            telegramStudentGenders.list()[body.studentKey]
+            genderOverrides[body.studentKey],
+            knownNameGenders
           ).value;
           await sendTelegramPaymentMessage(
             studentProgress.telegramPrivateChatId,
@@ -6090,6 +6759,156 @@ export function createAdminDashboardServer({
         const invalidInput = /Payment amount|Currency must|Payment status|Student identifier|enrollment date|review date/.test(error.message);
         sendJson(res, invalidInput ? 400 : 500, {
           error: invalidInput ? error.message : 'Could not update student payment status.'
+        });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/telegram-score-distribution') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Score distributions can only be shared from this local dashboard.' });
+        return;
+      }
+      const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+      if (!telegramLeaderboardNotifier && !botToken) {
+        sendJson(res, 503, { error: 'Configure TELEGRAM_BOT_TOKEN before sharing exercise scores.' });
+        return;
+      }
+      readRequestBody(req).then(async body => {
+        const validRange = Number.isSafeInteger(body?.rangeMin) &&
+          Number.isSafeInteger(body?.rangeMax) &&
+          ((body.rangeMin === 0 && body.rangeMax === 10) ||
+            (body.rangeMin >= 11 && body.rangeMax - body.rangeMin === 9 &&
+              (body.rangeMin - 1) % 10 === 0 && body.rangeMax <= 100));
+        if (!validRange ||
+            !Array.isArray(body.expectedStudents) ||
+            body.expectedStudents.length === 0 ||
+            body.expectedStudents.length > 1000 ||
+            body.expectedStudents.some(student =>
+              !student ||
+              typeof student.studentKey !== 'string' ||
+              !/^telegram:-?\d+:\d+$/.test(student.studentKey) ||
+              typeof student.groupId !== 'string' ||
+              !/^-?\d+$/.test(student.groupId) ||
+              typeof student.gradeKey !== 'string' ||
+              !student.gradeKey.trim() ||
+              typeof student.name !== 'string' ||
+              student.name.length > 4096 ||
+              !Number.isSafeInteger(student.percent) ||
+              student.percent < body.rangeMin ||
+              student.percent > body.rangeMax) ||
+            new Set(body.expectedStudents.map(student => student.studentKey)).size !==
+              body.expectedStudents.length) {
+          sendJson(res, 400, {
+            error: 'Choose a valid 10-point score range and include 1–1,000 valid students from configured class groups.'
+          });
+          return;
+        }
+
+        const expectedStudents = body.expectedStudents
+          .map(student => ({
+            studentKey: student.studentKey,
+            groupId: student.groupId,
+            gradeKey: student.gradeKey,
+            name: student.name,
+            percent: student.percent
+          }))
+          .sort((left, right) => left.studentKey.localeCompare(right.studentKey));
+        const currentStudents = getTelegramProgressSnapshot('UTC').students
+          .filter(student =>
+            student.platform === 'Telegram' &&
+            student.canShareScoreToGroup &&
+            Number.isSafeInteger(student.exerciseScorePercent) &&
+            student.exerciseScorePercent >= body.rangeMin &&
+            student.exerciseScorePercent <= body.rangeMax)
+          .map(student => ({
+            studentKey: student.jid,
+            groupId: student.telegramGroupId,
+            gradeKey: student.grade,
+            name: student.name,
+            percent: student.exerciseScorePercent
+          }))
+          .sort((left, right) => left.studentKey.localeCompare(right.studentKey));
+        if (JSON.stringify(expectedStudents) !== JSON.stringify(currentStudents)) {
+          sendJson(res, 409, {
+            error: 'The students or scores changed since the distribution was loaded. Refresh and review the list again.'
+          });
+          return;
+        }
+
+        const studentsByGroup = new Map();
+        for (const student of currentStudents) {
+          const students = studentsByGroup.get(student.groupId) || [];
+          students.push(student);
+          studentsByGroup.set(student.groupId, students);
+        }
+        const scoreRange = `${body.rangeMin}–${body.rangeMax}%`;
+        const footer = '\n\nKeep learning and encouraging one another!';
+        const makeGroupMessages = students => {
+          const header = `Exercise score update · ${scoreRange}\n\n`;
+          const chunks = [];
+          let lines = [];
+          for (const student of students) {
+            const name = student.name
+              .replace(/[\u0000-\u001f\u007f]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 120) || 'Student';
+            const line = `• ${name} — ${student.percent}%`;
+            const nextLines = [...lines, line];
+            if (lines.length && `${header}${nextLines.join('\n')}${footer}`.length > 4096) {
+              chunks.push(`${header}${lines.join('\n')}${footer}`);
+              lines = [line];
+            } else {
+              lines = nextLines;
+            }
+          }
+          if (lines.length) chunks.push(`${header}${lines.join('\n')}${footer}`);
+          return chunks;
+        };
+        let messagesSent = 0;
+        try {
+          for (const [groupId, students] of studentsByGroup) {
+            for (const message of makeGroupMessages(students)) {
+              if (telegramLeaderboardNotifier) {
+                await telegramLeaderboardNotifier(groupId, message);
+              } else {
+                const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ chat_id: groupId, text: message }),
+                  signal: AbortSignal.timeout(10_000)
+                });
+                const result = await response.json();
+                if (!response.ok || result?.ok !== true) {
+                  throw new Error(result?.description || 'Telegram rejected the message.');
+                }
+              }
+              messagesSent += 1;
+            }
+          }
+        } catch (error) {
+          console.error('[Admin Dashboard] Could not share the Telegram exercise score distribution:', error.message);
+          sendJson(res, 502, {
+            error: messagesSent
+              ? `Telegram delivery stopped after ${messagesSent} message(s); some class groups may already have received the scores.`
+              : 'Telegram could not deliver the exercise score distribution.'
+          });
+          return;
+        }
+        sendJson(res, 200, {
+          sent: true,
+          studentsCount: currentStudents.length,
+          groupsCount: studentsByGroup.size,
+          messagesSent
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not share the Telegram exercise score distribution:', error.message);
+        const invalidInput = error.message === 'Request body is too large.' ||
+          error.message === 'Request body must contain valid JSON.';
+        sendJson(res, invalidInput ? 400 : 500, {
+          error: invalidInput ? error.message : 'Could not share the exercise score distribution.'
         });
       });
       return;
@@ -6401,10 +7220,16 @@ export function createAdminDashboardServer({
         }
         try {
           telegramStudentGenders.set(body.jid, body.gender);
+          const genderOverrides = telegramStudentGenders.list();
+          const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+            telegramProgress,
+            genderOverrides
+          );
           sendJson(res, 200, {
             gender: getTelegramStudentGender(
               student,
-              body.gender === 'auto' ? null : body.gender
+              body.gender === 'auto' ? null : body.gender,
+              knownNameGenders
             ),
             genderOverride: body.gender
           });
@@ -6418,6 +7243,108 @@ export function createAdminDashboardServer({
           error.message === 'Request body must contain valid JSON.';
         sendJson(res, invalidInput ? 400 : 500, {
           error: invalidInput ? error.message : 'Could not update the student addressing setting.'
+        });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/progress/approve-task-review') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Teacher reviews must be requested from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (!body || typeof body.jid !== 'string' ||
+            typeof body.currentLessonId !== 'string' ||
+            typeof body.submittedAt !== 'string' ||
+            !Array.isArray(body.questionNumbers) ||
+            body.questionNumbers.length === 0 ||
+            body.questionNumbers.some(number =>
+              !Number.isInteger(number) || number < 1 || number > 50) ||
+            new Set(body.questionNumbers).size !== body.questionNumbers.length) {
+          sendJson(res, 400, { error: 'A Telegram student, submitted answer, lesson, and question numbers are required.' });
+          return;
+        }
+
+        const telegramProgress = readJsonFileOr(telegramProgressFile, {});
+        const student = telegramProgress[body.jid];
+        const savedSubmission = student?.lastTaskSubmission;
+        const track = savedSubmission?.track || 'grammar';
+        const trackProgress = track === 'grammar'
+          ? student
+          : student?.telegramLessonTracks?.[track];
+        const activeLessonId = track === 'grammar'
+          ? student?.currentLessonId
+          : trackProgress?.activeLessonId;
+        const currentLesson = getTelegramTrackLesson(
+          readJsonFile(lessonsFile)[student?.grade],
+          track,
+          body.currentLessonId
+        );
+        const reviewQuestions = new Set(savedSubmission?.reviewQuestionNumbers || []);
+        if (!student ||
+            student.grade !== savedSubmission?.grade ||
+            savedSubmission?.lessonId !== body.currentLessonId ||
+            activeLessonId !== body.currentLessonId ||
+            !currentLesson ||
+            savedSubmission?.taskVersion !== getLessonTaskVersion(currentLesson) ||
+            !Array.isArray(currentLesson.answerKey) ||
+            savedSubmission?.submittedAt !== body.submittedAt ||
+            !['awaiting_task', 'awaiting_reattempt'].includes(trackProgress?.status) ||
+            body.questionNumbers.some(number => !reviewQuestions.has(number)) ||
+            typeof savedSubmission?.text !== 'string' ||
+            !student.telegramPrivateChatId) {
+          sendJson(res, 409, {
+            error: 'This uncertain answer or lesson has changed. Refresh the review queue before approving it.'
+          });
+          return;
+        }
+        if (!['grammar', 'spine', 'literature'].includes(track) ||
+            typeof student.telegramChatId === 'undefined' ||
+            typeof student.telegramUserId === 'undefined' ||
+            body.jid !== `telegram:${student.telegramChatId}:${student.telegramUserId}`) {
+          sendJson(res, 409, { error: 'This Telegram student does not have a valid active lesson.' });
+          return;
+        }
+
+        const { request, alreadyQueued, conflict } = lessonSkipQueues.Telegram.enqueue({
+          requestType: 'approve_task_review',
+          platform: 'Telegram',
+          studentKey: body.jid,
+          chatId: String(student.telegramChatId),
+          userId: String(student.telegramUserId),
+          gradeKey: student.grade,
+          track,
+          currentLessonId: body.currentLessonId,
+          nextLessonId: body.currentLessonId,
+          nextLessonTitle: 'Apply teacher-reviewed answers',
+          submittedAt: body.submittedAt,
+          questionNumbers: body.questionNumbers
+        });
+        if (conflict) {
+          sendJson(res, 409, { error: 'Another lesson action is already queued for this student.' });
+          return;
+        }
+        if (alreadyQueued &&
+            JSON.stringify(request.questionNumbers) !== JSON.stringify(body.questionNumbers)) {
+          sendJson(res, 409, {
+            error: 'A teacher review is already processing for this student. Refresh after it finishes.'
+          });
+          return;
+        }
+        if (!alreadyQueued) scheduleChange(path.basename(telegramLessonSkipRequestsFile));
+        sendJson(res, 202, {
+          requestId: request.id,
+          status: request.status,
+          alreadyQueued
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not queue a teacher review:', error.message);
+        const invalidInput = error.message === 'Request body is too large.' ||
+          error.message === 'Request body must contain valid JSON.';
+        sendJson(res, invalidInput ? 400 : 500, {
+          error: invalidInput ? error.message : 'Could not queue the teacher review.'
         });
       });
       return;
@@ -7065,10 +7992,12 @@ export function createAdminDashboardServer({
     for (const response of eventClients) response.write(': keep-alive\n\n');
   }, 15_000);
   keepAlive.unref();
+  server.requestTimeout = 45 * 60 * 1000;
   server.on('close', () => {
     clearInterval(keepAlive);
     if (changeTimer) clearTimeout(changeTimer);
     if (workbookRefreshTimer) clearTimeout(workbookRefreshTimer);
+    if (overviewWorkbookRefreshTimer) clearTimeout(overviewWorkbookRefreshTimer);
     overviewWorkbook?.stop();
     googleSheetsOverview?.stop();
     for (const watcher of watchers) watcher.close();

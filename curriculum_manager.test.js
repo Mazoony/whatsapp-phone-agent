@@ -121,6 +121,7 @@ test('curriculum overview and grade details operate correctly on temporary test 
         title: 'Lesson 2: Past Simple',
         videoFile: 'media/lessons/grade_3_secondary/lesson_2.mp4',
         taskMessage: '1. Change to past tense.',
+        sourceNotes: 'The video explains when to use the past simple.',
         answerKey: ['1. went']
       },
       filePath: testLessonsFile
@@ -136,6 +137,10 @@ test('curriculum overview and grade details operate correctly on temporary test 
     });
     assert.equal(updatedDetails.lessons.length, 2);
     assert.equal(updatedDetails.lessons[1].title, 'Lesson 2: Past Simple');
+    assert.equal(
+      updatedDetails.lessons[1].sourceNotes,
+      'The video explains when to use the past simple.'
+    );
 
     // Test reorderLessons
     reorderLessons({

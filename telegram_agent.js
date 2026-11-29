@@ -45,9 +45,9 @@ import {
 } from './telegram_update_queue.js';
 import { isExplicitPaidClaim } from './contact_payment_labels.js';
 import {
+  buildTelegramConfirmedNameGenderLookup,
   getTelegramStudentGender,
   inferTelegramGenderFromMessage,
-  inferTelegramGenderFromName,
   personalizeTelegramMessage
 } from './telegram_student_gender.js';
 import {
@@ -307,12 +307,14 @@ function isReadyLesson(lesson) {
 }
 
 function getLessonTaskVersion(lesson) {
+  const taskDefinition = [lesson.taskMessage, lesson.answerKey];
+  if (typeof lesson.sourceNotes === 'string' && lesson.sourceNotes.trim()) {
+    taskDefinition.push(lesson.sourceNotes.trim());
+  }
   return createHash('sha256')
-    .update(JSON.stringify(
-      lesson.hasExercise === false
-        ? [lesson.id, 'video-only']
-        : [lesson.taskMessage, lesson.answerKey]
-    ))
+    .update(JSON.stringify(lesson.hasExercise === false
+      ? [lesson.id, 'video-only']
+      : taskDefinition))
     .digest('hex');
 }
 
@@ -700,10 +702,19 @@ export class TelegramLessonAgent {
       const studentEntry = Object.entries(this.progress).find(([, state]) =>
         state.telegramPrivateChatId &&
         String(state.telegramPrivateChatId) === String(chatId));
+      const genderOverrides = this.studentGenderStore.list();
       const override = studentEntry
-        ? this.studentGenderStore.list()[studentEntry[0]]
+        ? genderOverrides[studentEntry[0]]
         : null;
-      const gender = getTelegramStudentGender(studentEntry?.[1], override).value;
+      const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+        this.progress,
+        genderOverrides
+      );
+      const gender = getTelegramStudentGender(
+        studentEntry?.[1],
+        override,
+        knownNameGenders
+      ).value;
       const personalizedText = personalizeTelegramMessage(text, gender);
       let result;
       try {
@@ -805,11 +816,20 @@ export class TelegramLessonAgent {
         : new Date().toISOString();
       let recorded = false;
       const studentsToWelcome = [];
+      const genderOverrides = this.studentGenderStore.list();
+      const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+        this.progress,
+        genderOverrides
+      );
       for (const user of message.new_chat_members) {
         if (!Number.isSafeInteger(user?.id) || user.is_bot ||
             IGNORED_TELEGRAM_USER_IDS.has(String(user.id))) continue;
         const studentKey = getProgressKey(chatId, user.id);
         const previous = this.progress[studentKey] || {};
+        const name = getStudentName(user);
+        const nameGender = getTelegramStudentGender({ name }, null, knownNameGenders);
+        const keepSelfDescription =
+          previous.inferredGenderSource === 'inferred from self-description';
         if (!previous.telegramPrivateChatId && !previous.onboardingInstructionsSentAt) {
           studentsToWelcome.push({ user, studentKey });
         }
@@ -820,7 +840,13 @@ export class TelegramLessonAgent {
           telegramChatId: chatId,
           telegramUserId: user.id,
           telegramUsername: user.username || previous.telegramUsername || '',
-          name: getStudentName(user),
+          name,
+          inferredGender: keepSelfDescription
+            ? previous.inferredGender
+            : nameGender.value,
+          inferredGenderSource: keepSelfDescription
+            ? previous.inferredGenderSource
+            : nameGender.source,
           groupJoinedAt: previous.groupJoinedAt || joinedAt,
           groupMembershipStatus: 'member',
           groupMembershipUpdatedAt: joinedAt
@@ -1561,7 +1587,12 @@ export class TelegramLessonAgent {
     activityTimestamps.push(new Date(now).toISOString());
 
     const joinedAt = state.joinedAt || new Date(now).toISOString();
-    const nameGender = inferTelegramGenderFromName(getStudentName(user));
+    const name = getStudentName(user);
+    const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
+      this.progress,
+      this.studentGenderStore.list()
+    );
+    const nameGender = getTelegramStudentGender({ name }, null, knownNameGenders);
     const keepSelfDescription = state.inferredGenderSource === 'inferred from self-description';
     this.progress[studentKey] = {
       ...state,
@@ -1569,11 +1600,11 @@ export class TelegramLessonAgent {
       telegramChatId: String(chatId),
       telegramUserId: user.id,
       telegramUsername: user.username || '',
-      name: getStudentName(user),
-      inferredGender: keepSelfDescription ? state.inferredGender : nameGender,
+      name,
+      inferredGender: keepSelfDescription ? state.inferredGender : nameGender.value,
       inferredGenderSource: keepSelfDescription
         ? state.inferredGenderSource
-        : nameGender === 'female' ? 'inferred from name' : 'unknown',
+        : nameGender.source,
       joinedAt,
       enrolledAt: state.enrolledAt || joinedAt,
       lastActivityAt: new Date(now).toISOString(),
@@ -2206,17 +2237,29 @@ export class TelegramLessonAgent {
     this.lessonManager.refreshLessonsConfig?.();
     const state = this.progress[request.studentKey];
     const isScoreMessage = request.requestType === 'score_message';
+    const isTeacherApproval = request.requestType === 'approve_task_review';
+    const reviewProgress = isTeacherApproval
+      ? getTrackProgress(state, request.track)
+      : null;
+    const activeLessonId = isTeacherApproval
+      ? request.track === 'grammar'
+        ? state?.currentLessonId
+        : reviewProgress?.activeLessonId
+      : state?.currentLessonId;
+    const activeStatus = isTeacherApproval ? reviewProgress?.status : state?.status;
     if (!state ||
         request.studentKey !== `telegram:${request.chatId}:${request.userId}` ||
         String(state.telegramChatId) !== request.chatId ||
         String(state.telegramUserId) !== request.userId ||
         state.grade !== request.gradeKey ||
         (!isScoreMessage &&
-          ((state.currentLessonId || '') !== request.currentLessonId ||
-            !['awaiting_task', 'awaiting_reattempt', 'awaiting_content', 'completed'].includes(state.status)))) {
+          ((activeLessonId || '') !== request.currentLessonId ||
+            !['awaiting_task', 'awaiting_reattempt', 'awaiting_content', 'completed'].includes(activeStatus)))) {
       const errorMessage = isScoreMessage
         ? 'Student identity or grade changed before the score message could be delivered.'
-        : 'Student progress changed before the lesson skip could be delivered.';
+        : isTeacherApproval
+          ? 'Student progress changed before the teacher review could be applied.'
+          : 'Student progress changed before the lesson skip could be delivered.';
       this.lessonSkipQueue.complete(
         request.id,
         'failed',
@@ -2303,6 +2346,68 @@ export class TelegramLessonAgent {
         this.saveProgress();
         this.lessonSkipQueue.complete(request.id, 'failed', error.message);
         this.logger.error(`[Telegram] Could not recheck a task for ${request.studentKey}: ${error.message}`);
+        return false;
+      }
+    }
+
+    if (isTeacherApproval) {
+      const savedSubmission = state.lastTaskSubmission;
+      const { track, taskProgress, lesson } = this.getActiveTelegramTaskContext(state);
+      const questionNumbers = Array.isArray(request.questionNumbers)
+        ? [...new Set(request.questionNumbers)]
+        : [];
+      const reviewQuestions = new Set(savedSubmission?.reviewQuestionNumbers || []);
+      if (track !== request.track ||
+          !lesson ||
+          lesson.id !== request.currentLessonId ||
+          !taskProgress ||
+          !['awaiting_task', 'awaiting_reattempt'].includes(taskProgress.status) ||
+          savedSubmission?.lessonId !== request.currentLessonId ||
+          savedSubmission?.grade !== state.grade ||
+          savedSubmission?.track !== request.track ||
+          savedSubmission?.submittedAt !== request.submittedAt ||
+          savedSubmission?.taskVersion !== getLessonTaskVersion(lesson) ||
+          questionNumbers.length === 0 ||
+          questionNumbers.some(number =>
+            !Number.isInteger(number) || !reviewQuestions.has(number)) ||
+          typeof savedSubmission?.text !== 'string' ||
+          !state.telegramPrivateChatId) {
+        this.lessonSkipQueue.complete(
+          request.id,
+          'failed',
+          'The uncertain answer or active lesson changed before teacher review.'
+        );
+        return false;
+      }
+
+      try {
+        const approved = await this.gradeSubmission({
+          chatId: String(state.telegramPrivateChatId),
+          studentKey: request.studentKey,
+          studentName: state.name || 'Student',
+          submission: savedSubmission.text,
+          manualReview: true,
+          teacherApprovedQuestionNumbers: questionNumbers,
+          recordSubmission: false
+        });
+        if (!approved) {
+          this.lessonSkipQueue.complete(
+            request.id,
+            'failed',
+            'The reviewed answer could not be applied to the active task.'
+          );
+          return false;
+        }
+        this.lessonSkipQueue.complete(request.id, 'sent');
+        this.logger.info(
+          `[Telegram] Applied teacher approval for question ${questionNumbers.join(', ')} to ${request.studentKey}.`
+        );
+        return true;
+      } catch (error) {
+        this.lessonSkipQueue.complete(request.id, 'failed', error.message);
+        this.logger.error(
+          `[Telegram] Could not apply teacher approval for ${request.studentKey}: ${error.message}`
+        );
         return false;
       }
     }
@@ -2545,10 +2650,46 @@ export class TelegramLessonAgent {
       }
     }
     if (state.lessonsCompleted === TELEGRAM_PAYMENT_REMINDER_LESSONS) {
-      await this.bot.sendMessage(
-        chatId,
-        `ما شاء الله، كملت 5 دروس بنجاح 😍 عشان تواصل معانا، ${STUDENT_PAYMENT_INFORMATION_MESSAGE}`
-      );
+      const enrolledAt = getLessonPaymentStartAt(state);
+      if (!enrolledAt) {
+        throw new Error(`Could not find a payment period for Telegram student ${studentKey}.`);
+      }
+      const payment = this.paymentLedger.getCurrent(studentKey, enrolledAt);
+      if (!['unpaid', 'rejected'].includes(payment.status)) return;
+      const delivery = this.paymentLedger.getPaymentInformationDelivery(studentKey, enrolledAt);
+      if (delivery.sentAt) return;
+      const attempt = this.paymentLedger.beginPaymentInformationDelivery(studentKey, {
+        enrolledAt,
+        force: true,
+        skipIfSent: true
+      });
+      if (!attempt) return;
+      try {
+        await this.bot.sendMessage(
+          chatId,
+          `ما شاء الله، كملت 5 دروس بنجاح 😍 عشان تواصل معانا، ${STUDENT_PAYMENT_INFORMATION_MESSAGE}`
+        );
+        const recorded = this.paymentLedger.completePaymentInformationDelivery(studentKey, {
+          attemptId: attempt.attemptId,
+          sent: true
+        });
+        if (!recorded) {
+          throw new Error(`Could not record payment information delivery for ${studentKey}.`);
+        }
+      } catch (error) {
+        try {
+          this.paymentLedger.completePaymentInformationDelivery(studentKey, {
+            attemptId: attempt.attemptId,
+            sent: false,
+            error: error.message || 'Telegram payment information delivery failed.'
+          });
+        } catch (recordError) {
+          this.logger.error(
+            `[Telegram] Could not record payment reminder failure for ${studentKey}: ${recordError.message}`
+          );
+        }
+        throw error;
+      }
     }
   }
 
@@ -3038,6 +3179,7 @@ export class TelegramLessonAgent {
     messageId,
     submission,
     manualReview = false,
+    teacherApprovedQuestionNumbers = [],
     recordSubmission = true
   }) {
     this.lessonManager.refreshLessonsConfig?.();
@@ -3067,12 +3209,15 @@ export class TelegramLessonAgent {
     }
 
     const previousTaskSubmission = state.lastTaskSubmission;
+    const taskVersion = getLessonTaskVersion(lesson);
     if (recordSubmission) {
       state.lastTaskSubmission = {
         grade: state.grade,
         lessonId: lesson.id,
         track,
         text: submission.slice(0, 4096),
+        taskVersion,
+        reviewQuestionNumbers: [],
         submittedAt: new Date().toISOString(),
         checkingStartedAt: new Date().toISOString(),
         checkedAt: null
@@ -3082,7 +3227,6 @@ export class TelegramLessonAgent {
     const reviewPrefix = manualReview
       ? 'راجع الأستاذ إجابتك مرة تانية:\n'
       : '';
-    const taskVersion = getLessonTaskVersion(lesson);
     if (taskProgress.taskVersion !== taskVersion) {
       taskProgress.taskVersion = taskVersion;
       taskProgress.correctQuestionNumbers = [];
@@ -3117,9 +3261,24 @@ export class TelegramLessonAgent {
       .filter(number => !previouslyCorrect.has(number) && !previouslyResolved.has(number));
     let result;
     try {
-      result = await this.evaluateTask(lesson, submission, studentName, {
-        pendingQuestionNumbers
-      });
+      const teacherApproved = [...new Set(teacherApprovedQuestionNumbers)]
+        .filter(number => pendingQuestionNumbers.includes(number));
+      if (teacherApprovedQuestionNumbers.length > 0 &&
+          teacherApproved.length !== teacherApprovedQuestionNumbers.length) {
+        throw new Error('A teacher-approved answer is no longer pending in the active lesson.');
+      }
+      result = teacherApproved.length
+        ? {
+            isTaskSubmission: true,
+            allCorrect: teacherApproved.length === pendingQuestionNumbers.length,
+            answeredQuestionNumbers: teacherApproved,
+            correctQuestionNumbers: teacherApproved,
+            uncertainQuestionNumbers: [],
+            incorrectAnswers: []
+          }
+        : await this.evaluateTask(lesson, submission, studentName, {
+            pendingQuestionNumbers
+          });
     } catch (error) {
       this.logger.error(`[Telegram] Could not grade a task for ${studentKey}: ${error.message}`);
       await this.bot.sendMessage(chatId, `${reviewPrefix}${taskFailureMessage()}`, messageId);
@@ -3151,6 +3310,18 @@ export class TelegramLessonAgent {
             answeredQuestionNumbers.includes(number) && !correctQuestionNumbers.has(number))
         : []
     );
+    if (state.lastTaskSubmission?.text === submission &&
+        state.lastTaskSubmission.lessonId === lesson.id) {
+      if (teacherApprovedQuestionNumbers.length > 0) {
+        const approvedQuestions = new Set(teacherApprovedQuestionNumbers);
+        state.lastTaskSubmission.reviewQuestionNumbers =
+          (state.lastTaskSubmission.reviewQuestionNumbers || [])
+            .filter(number => !approvedQuestions.has(number));
+      } else {
+        state.lastTaskSubmission.reviewQuestionNumbers = [...uncertainQuestionNumbers]
+          .sort((left, right) => left - right);
+      }
+    }
     if (answeredQuestionNumbers.length === 0) {
       await this.bot.sendMessage(
         chatId,
@@ -3218,7 +3389,6 @@ export class TelegramLessonAgent {
     ])].sort((left, right) => left - right);
     taskProgress.resolvedQuestionNumbers = [...previouslyResolved].sort((left, right) => left - right);
     taskProgress.retryQuestionNumbers = [...retryQuestionNumbers].sort((left, right) => left - right);
-
     const remainingQuestionNumbers = lesson.answerKey
       .map((_, index) => index + 1)
       .filter(number =>
@@ -3273,7 +3443,7 @@ export class TelegramLessonAgent {
           }).join(' ')}`
         : '';
       const uncertaintyFeedback = uncertainQuestionNumbers.size
-        ? ` ما قدرت أتأكد من إجابة السؤال ${[...uncertainQuestionNumbers].join('، ')}، وما اعتبرتها غلط. وضّحها أو أرسلها تاني عشان أراجعها.`
+        ? ` إجابة السؤال ${[...uncertainQuestionNumbers].join('، ')} محتاجة مراجعة الأستاذ؛ ما اعتبرتها غلط. تقدر تضيف توضيح لو حابب.`
         : '';
       const list = remainingQuestionNumbers.join('، ');
       const completedQuestionCount = new Set([

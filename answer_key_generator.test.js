@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateLessonAnswerKey } from './answer_key_generator.js';
+import { parseAnswerKey } from './task_evaluator.js';
 
 test('answer-key generation returns one reviewed draft entry per numbered exercise question', async () => {
   const task = '1. She ____ (go) to school.\n2. They ____ (play) football.';
@@ -28,6 +29,8 @@ test('answer-key generation returns one reviewed draft entry per numbered exerci
   });
 
   assert.match(prompt, /Use the present simple/);
+  assert.match(prompt, /source notes as factual lesson context/);
+  assert.match(prompt, /VIDEO TRANSCRIPT \/ TEACHER-REVIEWED SOURCE NOTES/);
   assert.match(prompt, /exactly 2 numbered questions/);
   assert.deepEqual(result, {
     answers: [
@@ -39,11 +42,18 @@ test('answer-key generation returns one reviewed draft entry per numbered exerci
       },
       {
         questionNumber: 2,
-        answer: 'play (also accept: are playing)',
-        explanation: 'Accept the simple form; check the intended tense.',
+        answer: 'play',
+        explanation: 'Accept the simple form; check the intended tense. Also accepted: are playing',
         confidence: 'medium'
       }
     ]
+  });
+  assert.deepEqual(parseAnswerKey(
+    `${result.answers[1].answer} — ${result.answers[1].explanation}`
+  ), {
+    expectedAnswer: 'play',
+    acceptedAnswers: ['are playing'],
+    explanation: 'Accept the simple form; check the intended tense.'
   });
 });
 

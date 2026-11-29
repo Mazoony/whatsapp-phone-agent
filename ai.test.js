@@ -846,6 +846,39 @@ test('task grading maps unnumbered lists to their questions and leaves wrong for
   }
 });
 
+test('task grading does not shift explicitly numbered answers to matching question keys', async () => {
+  const previousKeys = [...config.geminiApiKeys];
+  const previousFetch = globalThis.fetch;
+  config.geminiApiKeys.splice(0, config.geminiApiKeys.length);
+  globalThis.fetch = async () => {
+    throw new Error('Exactly recognized answer-number mismatches must not call an AI grader.');
+  };
+
+  try {
+    const lessons = JSON.parse(readFileSync(new URL('./lessons.json', import.meta.url), 'utf8'));
+    const lesson = lessons.grade_3_secondary.lessons.find(item => item.id === 'lesson_3');
+    const result = await evaluateStudentTask(lesson, [
+      '1. Studies',
+      '2. enjoys',
+      '3. Cries',
+      '4. drives',
+      '5. helps',
+      '6. tidies',
+      '8. Shares',
+      '9. Studies',
+      '10. carries'
+    ].join('\n'));
+
+    assert.deepEqual(result.answeredQuestionNumbers, [1, 2, 3, 4, 5, 6, 8, 9, 10]);
+    assert.deepEqual(result.correctQuestionNumbers, [1, 2, 3, 8, 9, 10]);
+    assert.deepEqual(result.incorrectAnswers.map(answer => answer.questionNumber), [4, 5, 6]);
+    assert.equal(result.allCorrect, false);
+  } finally {
+    config.geminiApiKeys.splice(0, config.geminiApiKeys.length, ...previousKeys);
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test('task grading accepts minor numbered spelling mistakes and returns the correct spelling', async () => {
   const previousKeys = [...config.geminiApiKeys];
   const previousFetch = globalThis.fetch;
@@ -1033,26 +1066,31 @@ test('task grading accepts obvious spelling typos before sending remaining answe
 test('task grading keeps uncertain answers pending instead of reporting them wrong', async () => {
   const previousKeys = [...config.geminiApiKeys];
   const previousFetch = globalThis.fetch;
+  let gradingRequest = '';
   config.geminiApiKeys.splice(0, config.geminiApiKeys.length);
-  globalThis.fetch = async () => ({
-    ok: true,
-    json: async () => ({
-      message: {
-        content: JSON.stringify({
-          isTaskSubmission: true,
-          allCorrect: false,
-          answeredQuestionNumbers: [1],
-          correctQuestionNumbers: [],
-          uncertainQuestionNumbers: [1],
-          incorrectAnswers: []
-        })
-      }
-    })
-  });
+  globalThis.fetch = async (_url, options) => {
+    gradingRequest = options.body;
+    return {
+      ok: true,
+      json: async () => ({
+        message: {
+          content: JSON.stringify({
+            isTaskSubmission: true,
+            allCorrect: false,
+            answeredQuestionNumbers: [1],
+            correctQuestionNumbers: [],
+            uncertainQuestionNumbers: [1],
+            incorrectAnswers: []
+          })
+        }
+      })
+    };
+  };
 
   try {
     const result = await evaluateStudentTask({
       taskMessage: 'Answer question 1.',
+      sourceNotes: 'The video says the plant needs sunlight and water.',
       answerKey: ['an answer']
     }, 'a possibly equivalent answer');
     assert.deepEqual(result.answeredQuestionNumbers, [1]);
@@ -1060,6 +1098,7 @@ test('task grading keeps uncertain answers pending instead of reporting them wro
     assert.deepEqual(result.uncertainQuestionNumbers, [1]);
     assert.deepEqual(result.incorrectAnswers, []);
     assert.match(result.feedback, /ما اعتبرتها غلط/);
+    assert.match(gradingRequest, /The video says the plant needs sunlight and water/);
   } finally {
     config.geminiApiKeys.splice(0, config.geminiApiKeys.length, ...previousKeys);
     globalThis.fetch = previousFetch;

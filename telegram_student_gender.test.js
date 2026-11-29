@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildTelegramConfirmedNameGenderLookup,
   getTelegramStudentGender,
   inferTelegramGenderFromMessage,
   inferTelegramGenderFromName,
@@ -30,6 +31,53 @@ test('Telegram form of address respects manual overrides and uses neutral wordin
   });
   assert.equal(personalizeTelegramMessage('إنت مسجل معانا، أرسلها هسي.', 'unknown'),
     'حسابك مسجل معانا، يمكن إعادة إرسالها هسي.');
+});
+
+test('confirmed Telegram genders are reused for exact normalized first names', () => {
+  const progress = {
+    'telegram:-1001:1': { name: 'آمِنَة Ali', inferredGender: 'female' },
+    'telegram:-1001:2': {
+      name: 'رَوان Ahmed',
+      inferredGender: 'male',
+      inferredGenderSource: 'inferred from self-description'
+    },
+    'telegram:-1001:3': {
+      name: 'مريم Omar',
+      inferredGender: 'female',
+      inferredGenderSource: 'inferred from name'
+    }
+  };
+  const lookup = buildTelegramConfirmedNameGenderLookup(progress, {
+    'telegram:-1001:1': 'female'
+  });
+
+  assert.deepEqual(getTelegramStudentGender({ name: 'أمنة Hassan' }, null, lookup), {
+    value: 'female',
+    source: 'inferred from recorded name'
+  });
+  assert.equal(inferTelegramGenderFromName('روان Mahmoud', lookup), 'male');
+  assert.equal(lookup.has('مريم'), false);
+  assert.equal(inferTelegramGenderFromName('أمنةx Hassan', lookup), 'unknown');
+});
+
+test('conflicting confirmed genders make a first-name match unidentified', () => {
+  const progress = {
+    'telegram:-1001:1': { name: 'مريم Ali' },
+    'telegram:-1001:2': { name: 'مَرْيَم Hassan' }
+  };
+  const lookup = buildTelegramConfirmedNameGenderLookup(progress, {
+    'telegram:-1001:1': 'male',
+    'telegram:-1001:2': 'female'
+  });
+
+  assert.deepEqual(getTelegramStudentGender({ name: 'مريم Omar' }, null, lookup), {
+    value: 'unknown',
+    source: 'unknown'
+  });
+  assert.deepEqual(getTelegramStudentGender({ name: 'مريم Omar' }, 'female', lookup), {
+    value: 'female',
+    source: 'manual'
+  });
 });
 
 test('Telegram feminine message variants change address and imperative wording', () => {

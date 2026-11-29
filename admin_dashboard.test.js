@@ -13,6 +13,7 @@ import { appendAgentLog } from './agent_runtime.js';
 import { writeAgentQr, writeAgentStatus } from './agent_status.js';
 import { setTelegramUpdateQueuePaused } from './telegram_update_queue.js';
 import { writeOverviewWorkbook } from './overview_workbook.js';
+import { createTelegramSummaryWorkbook } from './telegram_report_workbook.js';
 import {
   createDashboardDataCache,
   createAdminDashboardServer as createAuthenticatedDashboardServer,
@@ -104,6 +105,20 @@ test('PC dashboard securely proxies authenticated API requests to the phone serv
     remoteDashboardUrl: 'http://192.168.1.50:3002',
     remoteDashboardToken: bridgeToken
   }), /HTTPS when connecting to another device/);
+  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-bridge-'));
+  const telegramProgressFile = path.join(dataDirectory, 'telegram_progress.json');
+  const chatReadStateFile = path.join(dataDirectory, 'chat_read_state.json');
+  const studentKey = 'telegram:-1001:10';
+  const lastMessageAt = '2026-11-27T13:00:00.000Z';
+  fs.writeFileSync(telegramProgressFile, JSON.stringify({
+    [studentKey]: {
+      telegramChatId: '-1001',
+      telegramUserId: 10,
+      lastStudentMessage: { receivedAt: lastMessageAt }
+    }
+  }));
+  t.after(() => fs.rmSync(dataDirectory, { recursive: true, force: true }));
+
   let logoutCookie = null;
   const phoneAuthManager = {
     ...testAuthManager,
@@ -115,15 +130,26 @@ test('PC dashboard securely proxies authenticated API requests to the phone serv
   };
   const phoneServer = createAuthenticatedDashboardServer({
     authManager: phoneAuthManager,
-    bridgeToken
+    bridgeToken,
+    tlsKeyFile: null,
+    tlsCertFile: null,
+    remoteDashboardUrl: null,
+    remoteDashboardToken: null,
+    remoteCaFile: null,
+    telegramProgressFile,
+    chatReadStateFile
   });
   t.after(() => new Promise(resolve => phoneServer.close(resolve)));
   await new Promise(resolve => phoneServer.listen(0, '127.0.0.1', resolve));
 
   const pcServer = createAuthenticatedDashboardServer({
     authManager: testAuthManager,
+    bridgeToken: '',
+    tlsKeyFile: null,
+    tlsCertFile: null,
     remoteDashboardUrl: `http://127.0.0.1:${phoneServer.address().port}`,
-    remoteDashboardToken: bridgeToken
+    remoteDashboardToken: bridgeToken,
+    remoteCaFile: null
   });
   t.after(() => new Promise(resolve => pcServer.close(resolve)));
   await new Promise(resolve => pcServer.listen(0, '127.0.0.1', resolve));
@@ -139,6 +165,20 @@ test('PC dashboard securely proxies authenticated API requests to the phone serv
   assert.deepEqual(await statusResponse.json(), {
     setupRequired: false,
     authenticated: true
+  });
+
+  const readResponse = await fetch(`${pcOrigin}/api/admin/telegram-student-chat-read`, {
+    method: 'POST',
+    headers: {
+      Cookie: 'eshool_dashboard_session=phone-session',
+      Origin: pcOrigin,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ studentKey, readThrough: lastMessageAt })
+  });
+  assert.equal(readResponse.status, 200);
+  assert.deepEqual(JSON.parse(fs.readFileSync(chatReadStateFile, 'utf8')), {
+    [studentKey]: Date.parse(lastMessageAt)
   });
 
   const logoutResponse = await fetch(`${pcOrigin}/api/admin/auth/logout`, {
@@ -517,6 +557,243 @@ test('Telegram dashboard summary and progress endpoints do not load WhatsApp das
   assert.equal(invalidTimeZoneResponse.status, 400);
 });
 
+test('Telegram summary reports compare rolling periods and include dated breakdowns', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-summary-report-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  const today = new Date(now).toISOString();
+  const yesterday = new Date(now - day).toISOString();
+  const progressFile = path.join(directory, 'telegram_progress.json');
+  const lessonsFile = path.join(directory, 'lessons.json');
+  const accountStateFile = path.join(directory, 'telegram_user_broadcast_state.json');
+  fs.writeFileSync(progressFile, JSON.stringify({
+    'telegram:-1001:10': {
+      telegramUserId: 10,
+      telegramChatId: '-1001',
+      name: 'Learner One',
+      groupJoinedAt: today,
+      activityTimestamps: [today],
+      lessonCompletionTimestamps: [today],
+      lessonsCompleted: 2,
+      status: 'completed'
+    },
+    'telegram:-1002:10': {
+      telegramUserId: 10,
+      telegramChatId: '-1002',
+      name: 'Learner One',
+      groupJoinedAt: yesterday,
+      activityTimestamps: [yesterday],
+      lessonCompletionTimestamps: [yesterday],
+      lessonsCompleted: 1,
+      status: 'awaiting_task'
+    },
+    'telegram:-1001:11': {
+      telegramUserId: 11,
+      telegramChatId: '-1001',
+      name: 'Learner Two',
+      groupJoinedAt: yesterday,
+      activityTimestamps: [yesterday],
+      lessonCompletionTimestamps: [yesterday],
+      lessonsCompleted: 1,
+      status: 'awaiting_task'
+    }
+  }));
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    grade_1: { lessons: [{ id: 'lesson_1' }] }
+  }));
+  fs.writeFileSync(accountStateFile, JSON.stringify({}));
+  const server = createAdminDashboardServer({
+    telegramProgressFile: progressFile,
+    lessonsFile,
+    telegramGroupId: '-1001',
+    telegramGroupMemberHistoryFile: path.join(directory, 'overview_statistics.xlsx'),
+    telegramStudentGenderFile: path.join(directory, 'telegram_student_genders.json'),
+    telegramUserBroadcastFiles: {
+      requests: path.join(directory, 'telegram_user_broadcasts.json'),
+      state: accountStateFile
+    },
+    telegramMemberCountProvider: async () => 12
+  });
+  t.after(async () => {
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}/api/admin/telegram-report`;
+
+  const dailyResponse = await fetch(`${origin}?period=daily&timeZone=UTC`);
+  assert.equal(dailyResponse.status, 200);
+  const daily = await dailyResponse.json();
+  assert.equal(daily.periodDays, 1);
+  assert.equal(daily.current.startDate, new Date(now).toISOString().slice(0, 10));
+  assert.equal(daily.current.joins, 1);
+  assert.equal(daily.current.activeLearners, 1);
+  assert.equal(daily.current.lessonCompletions, 1);
+  assert.equal(daily.previous.joins, 1);
+  assert.equal(daily.previous.activeLearners, 1);
+  assert.equal(daily.previous.lessonCompletions, 1);
+  assert.equal(daily.currentStats.trackedLearners, 2);
+  assert.equal(daily.currentStats.totalGroupMembers, 12);
+  assert.equal(daily.currentStats.untrackedGroupMembers, 10);
+  assert.equal(daily.current.dailyStats.length, 1);
+  assert.equal(daily.current.joinWeekdayHours.length, 7);
+  assert.ok(daily.current.joinWeekdayHours.every(day => day.hours.length === 24));
+  assert.equal(
+    daily.current.joinWeekdayHours.reduce(
+      (total, weekday) => total + weekday.hours.reduce((sum, count) => sum + count, 0),
+      0
+    ),
+    daily.current.joins
+  );
+  assert.equal(
+    daily.previous.joinWeekdayHours.reduce(
+      (total, weekday) => total + weekday.hours.reduce((sum, count) => sum + count, 0),
+      0
+    ),
+    daily.previous.joins
+  );
+  assert.deepEqual(daily.groupMemberHistory, []);
+
+  const annualResponse = await fetch(`${origin}?period=annual&timeZone=UTC`);
+  assert.equal(annualResponse.status, 200);
+  const annual = await annualResponse.json();
+  assert.equal(annual.current.dailyStats.length, 365);
+  assert.equal(annual.periodDays, 365);
+
+  const workbookResponse = await fetch(`${origin}.xlsx?period=weekly&timeZone=UTC`);
+  assert.equal(workbookResponse.status, 200);
+  assert.match(workbookResponse.headers.get('content-disposition'), /telegram-weekly-summary-\d{4}-\d{2}-\d{2}\.xlsx/);
+  assert.match(workbookResponse.headers.get('content-type'), /spreadsheetml\.sheet/);
+  const downloadedWorkbook = new ExcelJS.Workbook();
+  await downloadedWorkbook.xlsx.load(Buffer.from(await workbookResponse.arrayBuffer()));
+  assert.deepEqual(downloadedWorkbook.worksheets.map(sheet => sheet.name), [
+    'Dashboard', 'Daily Trend', 'Join Heatmap', 'Learners & Classes', 'Raw Data'
+  ]);
+
+  const invalidResponse = await fetch(`${origin}?period=fortnight&timeZone=UTC`);
+  assert.equal(invalidResponse.status, 400);
+});
+
+test('Telegram workbook handles unavailable counts, empty classes, zero-join days, and cached formulas', async () => {
+  const today = new Date();
+  const dates = Array.from({ length: 7 }, (_, index) =>
+    new Date(today.getTime() - (6 - index) * 24 * 60 * 60 * 1000)
+      .toISOString().slice(0, 10));
+  const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const currentJoinHours = weekdayNames.map(day => ({ day, hours: Array(24).fill(0) }));
+  const lastWeekday = new Date(`${dates.at(-1)}T00:00:00.000Z`).getUTCDay();
+  currentJoinHours[lastWeekday].hours[18] = 4;
+  const previousJoinHours = weekdayNames.map(day => ({ day, hours: Array(24).fill(0) }));
+  previousJoinHours[0].hours[15] = 2;
+  const report = {
+    period: 'weekly',
+    periodDays: 7,
+    periodLabel: 'Last 7 days',
+    timeZone: 'UTC',
+    generatedAt: today.toISOString(),
+    current: {
+      startDate: dates[0],
+      endDate: dates.at(-1),
+      joins: 4,
+      activeLearners: 2,
+      activeLearnerDays: 8,
+      averageDailyActiveLearners: 8 / 7,
+      lessonCompletions: 1,
+      joinWeekdayHours: currentJoinHours,
+      dailyStats: dates.map((date, index) => ({
+        date,
+        joins: index === 6 ? 4 : 0,
+        activeLearners: index === 3 ? 0 : 2,
+        lessonCompletions: index === 6 ? 1 : 0
+      }))
+    },
+    previous: {
+      startDate: dates[0],
+      endDate: dates[0],
+      joins: 2,
+      activeLearners: 1,
+      activeLearnerDays: 7,
+      averageDailyActiveLearners: 1,
+      lessonCompletions: 1,
+      joinWeekdayHours: previousJoinHours
+    },
+    currentStats: {
+      totalGroupMembers: 15,
+      untrackedGroupMembers: 13,
+      trackedLearners: 2,
+      onlineGroupMembers: null,
+      lifetimeLessonCompletions: 3,
+      lessonCompletionsLast7Days: 1,
+      configuredLessons: 4,
+      genderStatistics: { female: 1, male: 0, unknown: 1 },
+      statusCounts: { awaitingTask: 1, awaitingReattempt: 0, completed: 1 },
+      classStatistics: [
+        {
+          name: 'Arabic empty',
+          students: 0,
+          joinedLast7Days: 0,
+          activeLearnersLast7Days: 0,
+          lessonsCompleted: 0,
+          lessonCompletionsLast7Days: 0,
+          awaitingTask: 0,
+          awaitingReattempt: 0,
+          completed: 0
+        },
+        {
+          name: 'Class 1',
+          students: 2,
+          joinedLast7Days: 1,
+          activeLearnersLast7Days: 2,
+          lessonsCompleted: 3,
+          lessonCompletionsLast7Days: 1,
+          awaitingTask: 1,
+          awaitingReattempt: 0,
+          completed: 1
+        }
+      ]
+    },
+    groupMemberHistory: [
+      { date: dates[0], members: 11 },
+      { date: dates.at(-1), members: 15 }
+    ]
+  };
+  const { buffer, rawRows, takeaways } = await createTelegramSummaryWorkbook(report);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const dailyTrend = workbook.getWorksheet('Daily Trend');
+  const heatmap = workbook.getWorksheet('Join Heatmap');
+  const learners = workbook.getWorksheet('Learners & Classes');
+  const dashboard = workbook.getWorksheet('Dashboard');
+  assert.equal(dashboard.getCell(6, 1).value.result, 1);
+  assert.equal(dashboard.getCell(6, 1).numFmt, '0.0%;[Red]-0.0%');
+  assert.equal(dashboard.getCell(10, 2).value.result, 4);
+  assert.equal(dailyTrend.getCell(12, 3).value.result, 4);
+  assert.equal(dailyTrend.getCell(8, 3).value, 0);
+  assert.equal(heatmap.getCell(13, 26).value.result, 4);
+  assert.equal(heatmap.getCell(28, 26).value.result, 2);
+  assert.equal(learners.getCell(8, 2).value.result, 13);
+  assert.equal(learners.getCell(16, 2).value.result, 'OK');
+  assert.equal(learners.getCell(45, 4).value.result, 'OK');
+  assert.equal(learners.getCell(9, 2).value, 'n/a');
+  assert.ok(rawRows.some(row =>
+    row[0] === 'Current statistics' && row[2] === 'Online group members' && row[3] === 'Unavailable'));
+  assert.ok(takeaways.some(item => item.label === 'Class coverage'));
+  for (const sheet of workbook.worksheets) {
+    sheet.eachRow({ includeEmpty: true }, row => row.eachCell({ includeEmpty: true }, cell => {
+      if (cell.value && typeof cell.value === 'object' && 'formula' in cell.value) {
+        assert.notEqual(typeof cell.value.result === 'string' && cell.value.result.startsWith('#'), true);
+      }
+    }));
+  }
+  const archive = await (await import('jszip')).default.loadAsync(buffer);
+  const chartFiles = Object.keys(archive.files).filter(file => /^xl\/charts\/chart\d+\.xml$/.test(file));
+  assert.equal(chartFiles.length, 5);
+  const memberChart = await archive.file('xl/charts/chart1.xml').async('string');
+  assert.match(memberChart, /<c:roundedCorners val="0"\/>/);
+  assert.match(memberChart, /<c:min val="9"\/>/);
+  assert.ok(archive.file('xl/tables/table1.xml'));
+});
+
 test('Telegram dashboard stops private replies after Telegram reports a blocked bot', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-blocked-recipient-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -727,6 +1004,126 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
     classStats.dailyStats.at(-1).date === '2020-01-30'));
 });
 
+test('dashboard shares exercise-score ranges only with each student’s configured class group', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-score-distribution-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const progressFile = path.join(directory, 'telegram_progress.json');
+  const lessonsFile = path.join(directory, 'lessons.json');
+  const taskMessage = 'Choose the expected answer.';
+  const answerKey = ['expected answer'];
+  const taskVersion = createHash('sha256')
+    .update(JSON.stringify([taskMessage, answerKey]))
+    .digest('hex');
+  const exerciseScores = {
+    lesson_1: {
+      taskVersion,
+      scoringPolicy: 'first_attempt',
+      totalQuestions: 1,
+      attemptedQuestionNumbers: [1],
+      correctQuestionNumbers: [1]
+    }
+  };
+  const students = [
+    { key: 'telegram:-1001:10', name: 'Third Secondary learner', grade: 'grade_3_secondary', telegramChatId: '-1001', telegramUserId: 10 },
+    { key: 'telegram:-1002:11', name: 'Second Secondary learner', grade: 'grade_2_secondary', telegramChatId: '-1002', telegramUserId: 11 },
+    { key: 'telegram:-1003:12', name: 'Unmapped learner', grade: 'grade_3_secondary', telegramChatId: '-1003', telegramUserId: 12 }
+  ];
+  fs.writeFileSync(progressFile, JSON.stringify(Object.fromEntries(students.map(student => [
+    student.key,
+    {
+      name: student.name,
+      grade: student.grade,
+      telegramChatId: student.telegramChatId,
+      telegramUserId: student.telegramUserId,
+      currentLessonId: 'lesson_1',
+      exerciseScores,
+      status: 'awaiting_task'
+    }
+  ]))));
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    grade_3_secondary: { name: 'Third Secondary', lessons: [{ id: 'lesson_1', taskMessage, answerKey }] },
+    grade_2_secondary: { name: 'Second Secondary', lessons: [{ id: 'lesson_1', taskMessage, answerKey }] }
+  }));
+  const sentMessages = [];
+  const server = createAdminDashboardServer({
+    telegramProgressFile: progressFile,
+    lessonsFile,
+    telegramGroupId: '-1001',
+    telegramClassGroups: {
+      '-1001': 'grade_3_secondary',
+      '-1002': 'grade_2_secondary'
+    },
+    telegramLeaderboardNotifier: async (groupId, message) => {
+      sentMessages.push({ groupId, message });
+    }
+  });
+  t.after(async () => {
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const progressResponse = await fetch(`${origin}/api/admin/telegram-progress?timeZone=UTC`);
+  assert.equal(progressResponse.status, 200);
+  const progress = await progressResponse.json();
+  const eligibleStudents = progress.students.filter(student =>
+    student.canShareScoreToGroup);
+  assert.deepEqual(eligibleStudents.map(student => student.jid).sort(), [
+    'telegram:-1001:10',
+    'telegram:-1002:11'
+  ]);
+  assert.equal(
+    progress.students.find(student => student.jid === 'telegram:-1003:12')
+      .canShareScoreToGroup,
+    false
+  );
+  const response = await fetch(`${origin}/api/admin/telegram-score-distribution`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      rangeMin: 91,
+      rangeMax: 100,
+      expectedStudents: eligibleStudents.map(student => ({
+        studentKey: student.jid,
+        groupId: student.telegramGroupId,
+        gradeKey: student.grade,
+        name: student.name,
+        percent: student.exerciseScorePercent
+      }))
+    })
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    sent: true,
+    studentsCount: 2,
+    groupsCount: 2,
+    messagesSent: 2
+  });
+  assert.equal(sentMessages.length, 2);
+  assert.ok(sentMessages.find(message => message.groupId === '-1001')
+    .message.includes('Third Secondary learner — 100%'));
+  assert.ok(!sentMessages.find(message => message.groupId === '-1001')
+    .message.includes('Second Secondary learner'));
+  assert.ok(sentMessages.find(message => message.groupId === '-1002')
+    .message.includes('Second Secondary learner — 100%'));
+  const staleResponse = await fetch(`${origin}/api/admin/telegram-score-distribution`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      rangeMin: 91,
+      rangeMax: 100,
+      expectedStudents: [{
+        studentKey: eligibleStudents[0].jid,
+        groupId: eligibleStudents[0].telegramGroupId,
+        gradeKey: eligibleStudents[0].grade,
+        name: eligibleStudents[0].name,
+        percent: eligibleStudents[0].exerciseScorePercent
+      }]
+    })
+  });
+  assert.equal(staleResponse.status, 409);
+  assert.equal(sentMessages.length, 2);
+});
+
 test('dashboard queues task rechecks only for an available active Telegram submission', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-task-recheck-dashboard-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -762,7 +1159,10 @@ test('dashboard queues task rechecks only for an available active Telegram submi
       lastTaskSubmission: {
         grade: 'grade_3_secondary',
         lessonId: 'lesson_1',
+        track: 'grammar',
         text: 'student answer',
+        taskVersion,
+        reviewQuestionNumbers: [1],
         submittedAt: new Date().toISOString()
       }
     }
@@ -794,9 +1194,42 @@ test('dashboard queues task rechecks only for an available active Telegram submi
   assert.equal(progressResponse.status, 200);
   const progress = await progressResponse.json();
   assert.equal(progress.students[0].canRegradeTask, true);
+  assert.equal(progress.students[0].needsTeacherReview, true);
+  assert.deepEqual(progress.students[0].manualReviewQuestionNumbers, [1]);
+  assert.equal(progress.students[0].canApproveTeacherReview, true);
   assert.equal(progress.students[0].canSendReminder, true);
   assert.equal(progress.students[0].gender.value, 'unknown');
   assert.equal(progress.students[0].exerciseScorePercent, 100);
+
+  const approvalBody = {
+    jid: studentKey,
+    currentLessonId: 'lesson_1',
+    submittedAt: progress.students[0].lastTaskSubmission.submittedAt,
+    questionNumbers: [1]
+  };
+  const approvalResponse = await fetch(
+    `${origin}/api/admin/progress/approve-task-review`,
+    {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify(approvalBody)
+    }
+  );
+  assert.equal(approvalResponse.status, 202);
+  const approvalRequest = JSON.parse(fs.readFileSync(requestFile, 'utf8'))
+    .find(request => request.requestType === 'approve_task_review');
+  assert.equal(approvalRequest.track, 'grammar');
+  assert.deepEqual(approvalRequest.questionNumbers, [1]);
+  const staleApprovalResponse = await fetch(
+    `${origin}/api/admin/progress/approve-task-review`,
+    {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...approvalBody, questionNumbers: [2] })
+    }
+  );
+  assert.equal(staleApprovalResponse.status, 409);
+  new LessonSkipQueue(requestFile).complete(approvalRequest.id, 'sent');
 
   const scoreMessageResponse = await fetch(`${origin}/api/admin/telegram-score-messages`, {
     method: 'POST',
@@ -878,6 +1311,33 @@ test('dashboard queues task rechecks only for an available active Telegram submi
   assert.equal(genderResponse.status, 200);
   assert.equal((await genderResponse.json()).gender.source, 'manual');
   assert.deepEqual(JSON.parse(fs.readFileSync(genderFile, 'utf8')), { [studentKey]: 'female' });
+  const savedProgress = JSON.parse(fs.readFileSync(progressFile, 'utf8'));
+  const matchingStudentKey = 'telegram:-1001:11';
+  savedProgress[matchingStudentKey] = {
+    name: 'Telegram learner',
+    grade: 'grade_3_secondary',
+    telegramChatId: '-1001',
+    telegramUserId: 11,
+    telegramPrivateChatId: '11',
+    status: 'awaiting_content'
+  };
+  fs.writeFileSync(progressFile, JSON.stringify(savedProgress));
+  const updatedProgressResponse = await fetch(
+    `${origin}/api/admin/telegram-progress?timeZone=UTC`
+  );
+  assert.equal(updatedProgressResponse.status, 200);
+  const updatedProgress = await updatedProgressResponse.json();
+  const updatedStudent = updatedProgress.students.find(student => student.jid === studentKey);
+  assert.equal(updatedStudent.genderOverride, 'female');
+  assert.deepEqual(updatedStudent.gender, { value: 'female', source: 'manual' });
+  const matchingStudent = updatedProgress.students.find(student =>
+    student.jid === matchingStudentKey);
+  assert.deepEqual(matchingStudent.gender, {
+    value: 'female',
+    source: 'inferred from recorded name'
+  });
+  delete savedProgress[matchingStudentKey];
+  fs.writeFileSync(progressFile, JSON.stringify(savedProgress));
   const feminineScoreMessageResponse = await fetch(`${origin}/api/admin/telegram-score-messages`, {
     method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json' },
@@ -4383,6 +4843,102 @@ test('student workbook API reports current data and downloads an Excel file', as
   }
 });
 
+test('Overview workbook refreshes when source data changes without duplicating today', async () => {
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-overview-workbook-test-'));
+  const telegramProgressFile = path.join(temporaryDirectory, 'telegram_progress.json');
+  const lessonsFile = path.join(temporaryDirectory, 'lessons.json');
+  const telegramStudentGenderFile = path.join(temporaryDirectory, 'telegram_student_gender.json');
+  const broadcastRequestsFile = path.join(temporaryDirectory, 'broadcast_requests.json');
+  const broadcastStateFile = path.join(temporaryDirectory, 'broadcast_state.json');
+  const overviewWorkbookFile = path.join(temporaryDirectory, 'overview.xlsx');
+  const server = createAdminDashboardServer({
+    lessonsFile,
+    telegramProgressFile,
+    telegramStudentGenderFile,
+    telegramUserBroadcastFiles: {
+      requests: broadcastRequestsFile,
+      state: broadcastStateFile
+    },
+    overviewWorkbookFile,
+    overviewGoogleSheetStateFile: path.join(temporaryDirectory, 'google_sheets_state.json'),
+    telegramGroupId: '-1001',
+    telegramMemberCountProvider: async () => 10
+  });
+
+  fs.writeFileSync(telegramProgressFile, '{}');
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    grade_3_secondary: { name: 'Third Secondary', lessons: [] }
+  }));
+  fs.writeFileSync(telegramStudentGenderFile, '{}');
+  fs.writeFileSync(broadcastRequestsFile, '{}');
+  fs.writeFileSync(broadcastStateFile, '{}');
+
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const statusUrl = `http://127.0.0.1:${server.address().port}/api/admin/overview-workbook`;
+    const getStatus = async () => {
+      const response = await fetch(statusUrl);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const waitForStatus = async predicate => {
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        const status = await getStatus();
+        if (predicate(status)) return status;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      throw new Error('Timed out waiting for the Overview workbook to refresh.');
+    };
+    const waitForUpdate = previousStatus => waitForStatus(status =>
+      status.state === 'ready' && status.updatedAt !== previousStatus.updatedAt);
+    const initialStatus = await waitForStatus(status => status.state === 'ready');
+
+    fs.writeFileSync(telegramProgressFile, JSON.stringify({
+      'telegram:-1001:44': {
+        telegramChatId: '-1001',
+        telegramUserId: '44',
+        grade: 'grade_3_secondary',
+        groupJoinedAt: new Date().toISOString(),
+        status: 'awaiting_task'
+      }
+    }));
+
+    let refreshedStatus = await waitForUpdate(initialStatus);
+    fs.writeFileSync(telegramStudentGenderFile, JSON.stringify({
+      'telegram:-1001:44': 'female'
+    }));
+    refreshedStatus = await waitForUpdate(refreshedStatus);
+
+    fs.writeFileSync(lessonsFile, JSON.stringify({
+      grade_3_secondary: {
+        name: 'Third Secondary',
+        lessons: [{ id: 'lesson-1', title: 'Lesson 1' }]
+      }
+    }));
+    refreshedStatus = await waitForUpdate(refreshedStatus);
+
+    fs.writeFileSync(broadcastStateFile, JSON.stringify({
+      onlineGroupMembersCount: 6,
+      onlineGroupMembersUpdatedAt: new Date().toISOString()
+    }));
+    refreshedStatus = await waitForUpdate(refreshedStatus);
+    assert.equal(refreshedStatus.snapshots, 1);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(overviewWorkbookFile);
+    const overview = workbook.getWorksheet('Daily Overview');
+    assert.equal(overview.rowCount, 2);
+    assert.equal(overview.getRow(2).getCell(3).value, 1);
+    assert.equal(overview.getRow(2).getCell(4).value, 1);
+    assert.equal(overview.getRow(2).getCell(14).value, 1);
+    assert.equal(overview.getRow(2).getCell(16).value, 6);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
+});
+
 test('dashboard event stream pushes Telegram progress updates', async () => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-events-test-'));
   const telegramProgressFile = path.join(temporaryDirectory, 'telegram_progress.json');
@@ -5232,6 +5788,86 @@ test('broadcast API queues only eligible recipients and supports stopping a queu
   }
 });
 
+test('Telegram payment reminders use and refresh the current unpaid-student audience', async t => {
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-telegram-payment-reminders-'));
+  t.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
+  const progressFile = path.join(temporaryDirectory, 'telegram_progress.json');
+  const paymentLedgerFile = path.join(temporaryDirectory, 'student_payment_ledger.json');
+  const requestsFile = path.join(temporaryDirectory, 'broadcasts.json');
+  const stateFile = path.join(temporaryDirectory, 'broadcast_state.json');
+  const enrolledAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const studentKeys = [11, 12, 13, 14, 15].map(userId => `telegram:-1001:${userId}`);
+  const progress = Object.fromEntries(studentKeys.map((studentKey, index) => {
+    const userId = index + 11;
+    return [studentKey, {
+      name: `Learner ${userId}`,
+      firstLessonStartedAt: enrolledAt,
+      deliveredAt: enrolledAt,
+      lessonsCompleted: index === 4 ? 2 : 3,
+      telegramUserId: userId,
+      telegramChatId: '-1001',
+      telegramPrivateChatId: String(userId),
+      telegramAnnouncementsOptIn: true
+    }];
+  }));
+  fs.writeFileSync(progressFile, JSON.stringify(progress));
+  const paymentLedger = createStudentPaymentLedger(paymentLedgerFile);
+  paymentLedger.setStatus(studentKeys[1], {
+    enrolledAt,
+    status: 'rejected'
+  });
+  paymentLedger.setStatus(studentKeys[2], {
+    enrolledAt,
+    status: 'pending_review'
+  });
+  paymentLedger.setStatus(studentKeys[3], {
+    enrolledAt,
+    status: 'paid'
+  });
+  const server = createAdminDashboardServer({
+    telegramProgressFile: progressFile,
+    paymentLedgerFile,
+    telegramGroupId: '-1001',
+    telegramUserBroadcastFiles: { requests: requestsFile, state: stateFile }
+  });
+
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const url = `${origin}/api/admin/telegram-user-broadcasts`;
+    const preview = await (await fetch(`${url}?includePaymentReminderCount=true`)).json();
+    assert.equal(preview.paymentReminderCount, 2);
+
+    const queueResponse = await fetch(url, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audience: 'unpaid-students', expectedCount: 2 })
+    });
+    assert.equal(queueResponse.status, 202);
+    const queued = await queueResponse.json();
+    const [job] = JSON.parse(fs.readFileSync(requestsFile, 'utf8'));
+    assert.equal(job.id, queued.id);
+    assert.equal(job.audience, 'unpaid-students');
+    assert.equal(job.text, STUDENT_PAYMENT_INFORMATION_MESSAGE);
+    assert.deepEqual(job.recipients.map(recipient => recipient.userId), ['11', '12']);
+
+    paymentLedger.setStatus(studentKeys[0], {
+      enrolledAt,
+      status: 'paid'
+    });
+    const refreshedPreview = await (await fetch(`${url}?includePaymentReminderCount=true`)).json();
+    assert.equal(refreshedPreview.paymentReminderCount, 1);
+    const staleQueueResponse = await fetch(url, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audience: 'unpaid-students', expectedCount: 2 })
+    });
+    assert.equal(staleQueueResponse.status, 409);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('curriculum API endpoints allow viewing, saving, uploading video, and managing lessons', async () => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'curriculum-api-test-'));
   const testLessonsFile = path.join(temporaryDirectory, 'lessons.json');
@@ -5340,13 +5976,15 @@ test('curriculum API endpoints allow viewing, saving, uploading video, and manag
 
     // 3. POST /api/admin/curriculum/video (upload lesson video)
     const videoBuffer = Buffer.from('simulated-mp4-stream');
+    const uploadId = '123e4567-e89b-42d3-a456-426614174000';
     const uploadRes = await fetch(`${origin}/api/admin/curriculum/video`, {
       method: 'POST',
       headers: {
         Origin: origin,
         'Content-Type': 'video/mp4',
         'x-grade-key': 'grade_3_secondary',
-        'x-file-name': 'lesson_2.mp4'
+        'x-file-name': 'lesson_2.mp4',
+        'x-upload-id': uploadId
       },
       body: videoBuffer
     });
@@ -5354,6 +5992,16 @@ test('curriculum API endpoints allow viewing, saving, uploading video, and manag
     const uploadData = await uploadRes.json();
     assert.equal(uploadData.success, true);
     assert.equal(uploadData.fileName, 'lesson_2.mp4');
+
+    const uploadProgressRes = await fetch(
+      `${origin}/api/admin/curriculum/video-progress?id=${uploadId}`
+    );
+    assert.equal(uploadProgressRes.status, 200);
+    assert.deepEqual(await uploadProgressRes.json(), { phase: 'complete', percent: 100 });
+    const invalidUploadProgressRes = await fetch(
+      `${origin}/api/admin/curriculum/video-progress?id=invalid`
+    );
+    assert.equal(invalidUploadProgressRes.status, 400);
 
     // 4. POST /api/admin/curriculum/lesson (add new lesson)
     const saveRes = await fetch(`${origin}/api/admin/curriculum/lesson`, {

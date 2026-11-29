@@ -196,26 +196,6 @@
         ]
       },
       {
-        "id": "lesson_10",
-        "title": "الحصة العاشرة: Past Simple_Affirmative",
-        "videoFile": "media/lessons/grade_3_secondary/Lesson_10.mp4",
-        "caption": "🎬 فيديو الحصة | مستر مازن (eShool)",
-        "introMessage": "يا هلا بيك! الحصة برسل ليك الفيديو والتمرين هسي 👇",
-        "taskMessage": "1. Sara ________ her grandmother yesterday. (visit)\n2. We ________ football after school. (play)\n3. Adam ________ a delicious cake for his family. (make)\n4. They ________ to the museum last Saturday. (go)\n5. I ________ a new story in class. (write)\n6. The students ________ their English lesson. (study)\n7. My brother ________ a beautiful picture. (draw)\n8. Huda ________ her room in the morning. (clean)\n9. The children ________ a funny film last night. (see)\n10. Our teacher ________ us an interesting story. (tell)",
-        "answerKey": [
-          "visited — الفعل العادي بنضيف ليهو ed عشان نخليهو في الماضي.",
-          "played — الفعل العادي بنضيف ليهو ed عشان نخليهو في الماضي.",
-          "made — الفعل make شاذ، وتغييره في الماضي ما بكون بإضافة ed.",
-          "went — الفعل go شاذ، وتغييرهو في الماضي لازم نحفظو.",
-          "wrote — الفعل write شاذ، وتغييرهو في الماضي لازم نحفظو.",
-          "studied — لو الفعل انتهى بحرف ساكن وبعدو y، بنغيّر y إلى i وبنضيف ed.",
-          "drew — الفعل draw شاذ، وتغييرهو في الماضي لازم نحفظو.",
-          "cleaned — الفعل العادي بنضيف ليهو ed عشان نخليهو في الماضي.",
-          "saw — الفعل see شاذ، وتغييرهو في الماضي لازم نحفظو.",
-          "told — الفعل tell شاذ، وتغييرهو في الماضي لازم نحفظو."
-        ]
-      },
-      {
         "id": "lesson_11",
         "title": "الحصة الحادية عشرة: Second Conditional (If 2)",
         "videoFile": "media/lessons/grade_3_secondary/video_2026-10-11_23-12-05.mp4",
@@ -247,6 +227,76 @@
         "taskMessage": "Why do we need to take care of trees?",
         "answerKey": [
           "Trees can help us have a healthy and productive environment. — Accept this environmental benefit or a sensible explanation of another benefit of trees. also accepted: Trees can make us able to feed the people of the world.; Trees can help feed people around the world."
+        ]
+      },
+      {
+        "id": "lesson_2",
+        "title": "Lesson 13: Chapter 1: Trees Part 2",
+        "videoFile": "media/lessons/grade_3_secondary/SPINE_Chapter_1_Trees_PartTwo.mp4",
+        "caption": "🎬 فيديو الحصة | مستر مازن eSchool",
+        "introMessage": "يا أهلا و سهلا بيك ! الحصة برسل ليك الفيديو والتمرين هسي 👇",
+        "hasExercise": true,
+        "taskMessage": "📝 *تمرين الحصة (Task):*\n\n1. Population\n2. Expected to \n3. Rise\n4. Increase\n5. Developing countries\n6. Agricultural production\n7. Enough\n8. Suffer\n9. Malnutrition\n10. Properly\n11. Improvements\n12. Living standards\n\n✍️ رسل لي إجاباتك هنا عشان أصححها ليك.",
+        "sourceNotes": "",
+        "answerKey": [
+          "السكان / التعداد السكاني",
+          "متوقع أن / من المتوقع أن",
+          "يزيد / يرتفع",
+          "يزيد / يرتفع",
+          "الدول النامية",
+          "الإنتاج الزراعي",
+          "كافي / كفاية",
+          "يعاني",
+          "سوء التغذية / سوء التغزية",
+          "بصورة سليمة / بصورة صحيحة",
+          "تحسينات / تحسين / تطوير",
+          "المستوى المعيشي"
+        ]
+      },
+      {
+        "id": "lesson_3",
+        "title": "Lesson 14: Chapter 1: Trees Part 3",
+        "videoFile": "media/lessons/grade_3_secondary/SPINE_Chapter_1_Trees_PartThree.mp4",
+        "caption": "🎬 فيديو الحصة | مستر مازن (eShool)",
+        "introMessage": "يا هلا بيك! الحصة برسل ليك الفيديو والتمرين هسي 👇",
+        "hasExercise": true,
+        "taskMessage": "📝 *تمرين الحصة (Task):*\n\nأكتب معاني الكلمات دي بالعربي. حتساعدك في سؤال الكمبوزيشن\n\n1. Improvements\n2. Living standards\n3. Supply\n4. Firewood\n5. Source\n6. Certain\n7. Substances\n8. Harvesting\n9. Hard currency\n10. Product\n11. Bring\n11. Spend\n\n✍️ رسل لي إجاباتك هنا عشان أصححها ليك .",
+        "sourceNotes": "",
+        "answerKey": [
+          "تحسينات / تطوير",
+          "مستوى معيشي / المستوى المعيشي",
+          "يمد / يزود",
+          "حطب / الحطب",
+          "مصدر / مورد",
+          "معين / محدد / متأكد / مؤكد",
+          "مواد / مواد كيميائية / مواد كيماوية",
+          "الحصاد / حصاد",
+          "عملة صعبة / العملة الصعبة",
+          "منتج",
+          "يحضر / يجلب / يجيب",
+          "ينفق / يمضي / يقضي"
+        ]
+      },
+      {
+        "id": "lesson_10",
+        "title": "Lesson 15: Chapter 1: Trees Part 4",
+        "videoFile": "media/lessons/grade_3_secondary/SPINE_Chapter_1_Trees_PartFour.mp4",
+        "caption": "🎬 فيديو الحصة | مستر مازن (eShool)",
+        "introMessage": "يا هلا بيك! الحصة برسل ليك الفيديو والتمرين هسي 👇",
+        "hasExercise": true,
+        "taskMessage": "📝 *تمرين الحصة (Task):*\n\nرسل معاني الكلمات دي بالعربي. حتساعد في الكتابة و الكلام\n\n1. Protect\n2. Reduce\n3. Erosion\n4. Soil\n5. Strong\n6. Roots\n7. Rich\n8. Leaves\n9. Blow\n10. Wind\n\n✍️ رسل لي إجاباتك هنا عشان أصححها ليك يا بطل.",
+        "sourceNotes": "",
+        "answerKey": [
+          "يحمي / يمنع",
+          "يقلل / ينقص",
+          "التعرية / تعرية التربة / التعرية",
+          "التراب / تراب",
+          "قوي",
+          "جذور / جزور / عروق / العروق",
+          "غني / خصب",
+          "صفق / الصفق",
+          "يهب / ينفخ / ينجرف / يجرف",
+          "ريح / الريح / هبوب / كتاحة"
         ]
       }
     ],

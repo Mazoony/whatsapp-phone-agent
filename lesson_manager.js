@@ -134,7 +134,11 @@ export function hasLessonDeliveryConsent(message, previousAgentMessage = '') {
 }
 
 function lessonExerciseVersion(lesson) {
-  return JSON.stringify([lesson.taskMessage, lesson.answerKey]);
+  const exercise = [lesson.taskMessage, lesson.answerKey];
+  if (typeof lesson.sourceNotes === 'string' && lesson.sourceNotes.trim()) {
+    exercise.push(lesson.sourceNotes.trim());
+  }
+  return JSON.stringify(exercise);
 }
 
 class LessonManager {

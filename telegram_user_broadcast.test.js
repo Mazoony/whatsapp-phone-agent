@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { Api } from 'teleproto';
 import { TelegramUserBroadcastWorker } from './telegram_user_broadcast.js';
+import { createStudentPaymentLedger } from './student_payment_ledger.js';
 
 function writeJson(filePath, value) {
   fs.writeFileSync(filePath, JSON.stringify(value, null, 2));
@@ -506,4 +507,128 @@ test('Telegram user broadcasts stop after a send error and mark delivery uncerta
     status: 'uncertain',
     reason: 'Telegram send failed'
   }]);
+});
+
+test('Telegram payment reminders skip students who became paid before delivery', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-payment-reminder-status-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const progressFile = path.join(directory, 'progress.json');
+  const requestsFile = path.join(directory, 'requests.json');
+  const stateFile = path.join(directory, 'state.json');
+  const paymentLedgerFile = path.join(directory, 'payments.json');
+  const studentKey = 'telegram:-100123:11';
+  const enrolledAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  writeJson(progressFile, {
+    [studentKey]: {
+      firstLessonStartedAt: enrolledAt,
+      deliveredAt: enrolledAt,
+      lessonsCompleted: 3,
+      telegramChatId: '-100123',
+      telegramUserId: 11,
+      telegramPrivateChatId: '11',
+      telegramAnnouncementsOptIn: true
+    }
+  });
+  writeJson(requestsFile, [{
+    id: 'payment-reminder',
+    audience: 'unpaid-students',
+    text: 'Payment reminder',
+    recipients: [{ userId: '11' }],
+    createdAt: new Date().toISOString(),
+    cancelled: false
+  }]);
+  writeQueuedJobState(stateFile, 'payment-reminder', 1);
+  const paymentLedger = createStudentPaymentLedger(paymentLedgerFile);
+  paymentLedger.setStatus(studentKey, {
+    enrolledAt,
+    status: 'unpaid'
+  });
+  paymentLedger.setStatus(studentKey, {
+    enrolledAt,
+    status: 'paid'
+  });
+  let sendAttempts = 0;
+  const worker = new TelegramUserBroadcastWorker({
+    client: {
+      getDialogs: async () => [{ entity: { id: 123 } }],
+      async *iterParticipants() {
+        yield { id: 11 };
+      },
+      async sendMessage() {
+        sendAttempts += 1;
+      }
+    },
+    progressFile,
+    requestsFile,
+    stateFile,
+    paymentLedger,
+    groupId: '-100123',
+    sendIntervalMs: 0,
+    logger: { info() {}, error() {} }
+  });
+
+  await worker.processNextJob();
+
+  assert.equal(sendAttempts, 0);
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.equal(state.jobs['payment-reminder'].status, 'completed');
+  assert.equal(state.jobs['payment-reminder'].sent, 0);
+  assert.equal(state.jobs['payment-reminder'].skipped, 1);
+  assert.equal(state.jobs['payment-reminder'].recipientResults[0].reason, 'Payment is no longer unpaid.');
+});
+
+test('Telegram payment reminders record successful delivery for lesson-five fallback', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-payment-reminder-delivery-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const progressFile = path.join(directory, 'progress.json');
+  const requestsFile = path.join(directory, 'requests.json');
+  const stateFile = path.join(directory, 'state.json');
+  const paymentLedgerFile = path.join(directory, 'payments.json');
+  const studentKey = 'telegram:-100123:11';
+  const enrolledAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  writeJson(progressFile, {
+    [studentKey]: {
+      firstLessonStartedAt: enrolledAt,
+      deliveredAt: enrolledAt,
+      lessonsCompleted: 3,
+      telegramChatId: '-100123',
+      telegramUserId: 11,
+      telegramPrivateChatId: '11',
+      telegramAnnouncementsOptIn: true
+    }
+  });
+  writeJson(requestsFile, [{
+    id: 'payment-reminder-delivery',
+    audience: 'unpaid-students',
+    text: 'Payment reminder',
+    recipients: [{ userId: '11' }],
+    createdAt: new Date().toISOString(),
+    cancelled: false
+  }]);
+  writeQueuedJobState(stateFile, 'payment-reminder-delivery', 1);
+  const paymentLedger = createStudentPaymentLedger(paymentLedgerFile);
+  const sent = [];
+  const worker = new TelegramUserBroadcastWorker({
+    client: {
+      getDialogs: async () => [{ entity: { id: 123 } }],
+      async *iterParticipants() {
+        yield { id: 11 };
+      },
+      async sendMessage(participant, options) {
+        sent.push({ userId: participant.id, ...options });
+      }
+    },
+    progressFile,
+    requestsFile,
+    stateFile,
+    paymentLedger,
+    groupId: '-100123',
+    sendIntervalMs: 0,
+    logger: { info() {}, error() {} }
+  });
+
+  await worker.processNextJob();
+
+  assert.deepEqual(sent, [{ userId: 11, message: 'Payment reminder' }]);
+  assert.equal(paymentLedger.getPaymentInformationDelivery(studentKey, enrolledAt).status, 'sent');
 });

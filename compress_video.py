@@ -75,8 +75,58 @@ def get_duration(ffprobe: str, video_path: Path) -> float:
     return duration
 
 
-def run_ffmpeg(command: list[str]) -> None:
-    subprocess.run(command, check=True)
+def run_ffmpeg(
+    command: list[str],
+    duration: float,
+    attempt: int,
+    pass_number: int,
+) -> None:
+    progress_command = command[:4] + [
+        "-progress", "pipe:1",
+        "-nostats",
+        "-stats_period", "0.5",
+    ] + command[4:]
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as error_output:
+        process = subprocess.Popen(
+            progress_command,
+            stdout=subprocess.PIPE,
+            stderr=error_output,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        if process.stdout is None:
+            raise RuntimeError("Could not read FFmpeg progress output.")
+        for line in process.stdout:
+            key, separator, value = line.strip().partition("=")
+            if not separator or key != "out_time_us":
+                continue
+            try:
+                elapsed = max(0.0, int(value) / 1_000_000)
+            except ValueError:
+                continue
+            pass_fraction = min(1.0, elapsed / duration)
+            attempt_base = 100 * (1 - 0.2 ** (attempt - 1))
+            attempt_span = 80 * 0.2 ** (attempt - 1)
+            percent = round(
+                attempt_base +
+                attempt_span * ((pass_number - 1 + pass_fraction) / 2)
+            )
+            print(
+                json.dumps({
+                    "type": "progress",
+                    "percent": min(99, percent),
+                    "attempt": attempt,
+                    "pass": pass_number,
+                }),
+                flush=True,
+            )
+        return_code = process.wait()
+        if return_code != 0:
+            error_output.seek(0)
+            error_message = error_output.read().strip()
+            raise ValueError(error_message or f"FFmpeg failed with exit code {return_code}.")
 
 
 def compress_video(
@@ -104,10 +154,6 @@ def compress_video(
         with tempfile.TemporaryDirectory(prefix="video-compress-") as temp_dir:
             pass_log = str(Path(temp_dir) / "ffmpeg-pass")
             for attempt in range(1, MAX_ATTEMPTS + 1):
-                print(
-                    f"Compressing (pass {attempt}/{MAX_ATTEMPTS}, "
-                    f"video bitrate {video_kbps} kbps)…"
-                )
                 if partial_output.exists():
                     partial_output.unlink()
                 run_ffmpeg(
@@ -119,7 +165,10 @@ def compress_video(
                         "-b:v", f"{video_kbps}k", "-pass", "1",
                         "-passlogfile", pass_log,
                         "-f", "null", "NUL" if os.name == "nt" else "/dev/null",
-                    ]
+                    ],
+                    duration,
+                    attempt,
+                    1,
                 )
                 run_ffmpeg(
                     [
@@ -132,7 +181,10 @@ def compress_video(
                         "-c:a", "aac", "-b:a", f"{audio_kbps}k",
                         "-movflags", "+faststart",
                         str(partial_output),
-                    ]
+                    ],
+                    duration,
+                    attempt,
+                    2,
                 )
                 actual_bytes = partial_output.stat().st_size
                 if actual_bytes <= target_bytes:
@@ -174,7 +226,10 @@ def main() -> int:
         source = source.expanduser().resolve()
         if not source.is_file():
             raise ValueError(f"Input video was not found: {source}")
-        if source.suffix.lower() not in {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}:
+        supported_extensions = {
+            ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".3gp"
+        }
+        if source.suffix.lower() not in supported_extensions:
             raise ValueError("Choose a supported video file (MP4, MOV, MKV, AVI, WEBM, or M4V).")
         if source.stat().st_size == 0:
             raise ValueError("The input video is empty.")

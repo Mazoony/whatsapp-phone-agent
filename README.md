@@ -27,7 +27,15 @@ TELEGRAM_CLASS_GROUPS={"-1001234567890":"grade_2_secondary"}
 
 In a configured lessons group, `/lesson` privately sends the student the available course tracks. The student must start the bot in a private chat first, then choose `/grammar`, `/spine`, or `/literature` there. `/grammar` in the group still starts the grammar lesson directly.
 
+Telegram gender personalization uses local records only. Manually confirmed genders and explicit student self-descriptions can inform an exact normalized first-name match; conflicting records remain unidentified. Per-student manual settings take precedence, and names are not sent to an external service.
+
 For sending Telegram announcements from a personal account, configure `TELEGRAM_CLIENT_API_ID` and `TELEGRAM_CLIENT_API_HASH`, then start the separate sender described below.
+
+The Telegram announcements dashboard can queue the existing payment information message for opted-in learners with at least three completed lessons whose current payment status is unpaid or rejected. It tracks successful delivery once per payment period; the automatic lesson-five reminder remains a fallback when no reminder was delivered. Paid learners and claims pending review are excluded.
+
+### Local Overview workbook
+
+When the dashboard runs with local Telegram data, it writes `data/overview_statistics.xlsx` and refreshes it shortly after progress, lesson, gender-override, or account-broadcast data changes. It keeps one history row per day; a daily refresh remains as a fallback. In remote-dashboard mode, the workbook is maintained by the dashboard running alongside the Telegram data.
 
 ### Google Sheets Overview history (optional)
 
@@ -55,6 +63,10 @@ Run commands from the repository root:
 | `npm test` | Run the project tests |
 
 The WhatsApp agent uses a QR code to link its account on first startup. Keep the corresponding process running while that agent is in use. Telegram bot, Telegram personal-account sender, and dashboard are separate processes; start only the ones you need.
+
+### Telegram summary exports
+
+In the dashboard's Telegram summary report, use **Download weekly Excel (.xlsx)** for the formatted five-sheet workbook or **Download CSV** for the selected report period's flat export. The workbook includes cached formula results, daily and hourly breakdowns, learner/class summaries, and charts; it is generated from the same Telegram report data as the dashboard.
 
 ### Show phone Telegram data on the PC dashboard
 
@@ -85,6 +97,14 @@ tailscale serve --bg http://127.0.0.1:3001
 ```
 
 Give the viewer the HTTPS address Tailscale reports, with `/viewer` appended. Do not use Tailscale Funnel or otherwise expose the admin dashboard to the public internet. Viewer sessions can read dashboard data but cannot change records or send messages. To revoke the viewer password, stop the dashboard, remove `data/admin_viewer_auth.json`, restart it, and set a new password from the local admin session.
+
+### Uploading large lesson videos
+
+Lesson videos up to 300 MB upload directly. Larger files up to 1 GB are streamed to the dashboard host and automatically compressed to a Telegram-ready MP4 (targeting 47 MB) before being saved. The dashboard progress bar shows upload progress and then tracks the active compression pass. This requires Python 3, FFmpeg, and ffprobe on the machine running `npm run admin`. In Termux, install them with `pkg install python ffmpeg`. When the PC dashboard proxies uploads to the phone, install the tools on the phone. Compression needs temporary disk space for the original upload and may take several minutes; the original file on your computer is not modified.
+
+### Grounding video-based exercises
+
+For questions whose answers depend on a lesson video, paste a reviewed transcript, summary, or key facts into the lesson's **Video transcript / teacher-reviewed lesson notes** field. Add teacher notes for important visual details that are not spoken. The notes are saved with the lesson and used both to draft the answer key and to grade student responses; review and edit the generated answer key before publishing. The dashboard does not transcribe videos automatically, and lesson notes are sent to the configured AI service for drafting and grading. Answers the grader cannot confidently assess are kept pending, not marked wrong, and appear under **Needs teacher review** in student progress. A teacher can approve an uncertain answer there; the phone bot applies the decision and privately updates the student. Students can also send a clarification while an answer is pending.
 
 ## Project layout
 

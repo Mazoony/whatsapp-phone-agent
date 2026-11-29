@@ -1,5 +1,15 @@
 import { inferContactGender } from './contact_gender.js';
 
+function normalizeName(name) {
+  return String(name || '')
+    .normalize('NFKC')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .trim()
+    .split(/[\s.,،؛._-]+/, 1)[0]
+    .toLowerCase();
+}
+
 const FEMALE_NAMES = new Set([
   'آمنة', 'آمنه', 'أماني', 'أسماء', 'إسراء', 'إيمان', 'إيناس', 'ابتسام',
   'انتصار', 'بثينة', 'بسمة', 'تسنيم', 'تهاني', 'حنان', 'خديجة', 'دعاء',
@@ -12,7 +22,7 @@ const FEMALE_NAMES = new Set([
   'rawan', 'sara', 'sarah', 'souad', 'salma', 'somaya', 'sanaa', 'shatha',
   'safa', 'aisha', 'azza', 'fatima', 'lamia', 'maryam', 'mona', 'maha',
   'mai', 'nada', 'noha', 'hala', 'huda', 'hiba', 'wafaa', 'yasmin'
-]);
+].map(normalizeName));
 
 const FEMININE_REPLACEMENTS = [
   ['إنت مسجل', 'إنتي مسجلة'],
@@ -77,13 +87,19 @@ const NEUTRAL_REPLACEMENTS = [
   ['جاوبت', 'تمت الإجابة عن']
 ];
 
-function normalizeName(name) {
-  return String(name || '')
-    .normalize('NFKC')
-    .replace(/[\u064B-\u065F\u0670]/g, '')
-    .trim()
-    .split(/[\s._-]+/, 1)[0]
-    .toLocaleLowerCase();
+function inferNameGender(name, knownNameGenders) {
+  const normalizedName = normalizeName(name);
+  if (knownNameGenders?.has(normalizedName)) {
+    const value = knownNameGenders.get(normalizedName);
+    return ['female', 'male'].includes(value)
+      ? { value, source: 'inferred from recorded name' }
+      : { value: 'unknown', source: 'unknown' };
+  }
+  const value = FEMALE_NAMES.has(normalizedName) ? 'female' : 'unknown';
+  return {
+    value,
+    source: value === 'female' ? 'inferred from name' : 'unknown'
+  };
 }
 
 function replaceWord(text, source, replacement) {
@@ -92,8 +108,33 @@ function replaceWord(text, source, replacement) {
   return text.replace(new RegExp(boundary, 'giu'), (_match, prefix) => `${prefix}${replacement}`);
 }
 
-export function inferTelegramGenderFromName(name) {
-  return FEMALE_NAMES.has(normalizeName(name)) ? 'female' : 'unknown';
+export function buildTelegramConfirmedNameGenderLookup(progress, genderOverrides = {}) {
+  const evidenceByName = new Map();
+  for (const [studentKey, student] of Object.entries(progress || {})) {
+    const override = genderOverrides?.[studentKey];
+    let gender = null;
+    if (['female', 'male'].includes(override)) {
+      gender = override;
+    } else if (override !== 'unknown' &&
+        student?.inferredGenderSource === 'inferred from self-description' &&
+        ['female', 'male'].includes(student.inferredGender)) {
+      gender = student.inferredGender;
+    }
+    if (!gender) continue;
+
+    const name = normalizeName(student?.name);
+    if (!name) continue;
+    if (!evidenceByName.has(name)) evidenceByName.set(name, new Set());
+    evidenceByName.get(name).add(gender);
+  }
+  return new Map([...evidenceByName].map(([name, genders]) => [
+    name,
+    genders.size === 1 ? [...genders][0] : 'unknown'
+  ]));
+}
+
+export function inferTelegramGenderFromName(name, knownNameGenders) {
+  return inferNameGender(name, knownNameGenders).value;
 }
 
 export function inferTelegramGenderFromMessage(text) {
@@ -101,9 +142,21 @@ export function inferTelegramGenderFromMessage(text) {
   return inferContactGender([{ role: 'client', text }]).value;
 }
 
-export function getTelegramStudentGender(student, genderOverride) {
+export function getTelegramStudentGender(student, genderOverride, knownNameGenders) {
   if (['female', 'male', 'unknown'].includes(genderOverride)) {
     return { value: genderOverride, source: 'manual' };
+  }
+  if (student?.inferredGenderSource === 'inferred from self-description' &&
+      ['female', 'male'].includes(student.inferredGender)) {
+    return {
+      value: student.inferredGender,
+      source: student.inferredGenderSource
+    };
+  }
+  const name = normalizeName(student?.name);
+  if (knownNameGenders?.has(name)) return inferNameGender(name, knownNameGenders);
+  if (student?.inferredGenderSource === 'inferred from recorded name') {
+    return inferNameGender(name);
   }
   if (['female', 'male'].includes(student?.inferredGender)) {
     return {
@@ -111,11 +164,7 @@ export function getTelegramStudentGender(student, genderOverride) {
       source: student.inferredGenderSource || 'inferred'
     };
   }
-  const inferred = inferTelegramGenderFromName(student?.name);
-  return {
-    value: inferred,
-    source: inferred === 'female' ? 'inferred from name' : 'unknown'
-  };
+  return inferNameGender(name, knownNameGenders);
 }
 
 export function personalizeTelegramMessage(text, gender) {

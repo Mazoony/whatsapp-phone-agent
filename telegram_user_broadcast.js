@@ -6,6 +6,11 @@ import { stdin, stdout } from 'node:process';
 import { TelegramClient, utils as telegramUtils } from 'teleproto';
 import { StringSession } from 'teleproto/sessions';
 import { config } from './config.js';
+import {
+  createStudentPaymentLedger,
+  getLessonPaymentStartAt,
+  STUDENT_PAYMENT_LEDGER_FILE
+} from './student_payment_ledger.js';
 import { isTelegramAnnouncementRecipient } from './telegram_announcement_recipients.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -82,6 +87,7 @@ export class TelegramUserBroadcastWorker {
     progressFile = path.join(DATA_DIR, 'telegram_progress.json'),
     requestsFile = TELEGRAM_USER_BROADCAST_REQUESTS_FILE,
     stateFile = TELEGRAM_USER_BROADCAST_STATE_FILE,
+    paymentLedger = createStudentPaymentLedger(STUDENT_PAYMENT_LEDGER_FILE),
     groupId = process.env.TELEGRAM_GROUP_ID,
     sendIntervalMs = SEND_INTERVAL_MS,
     now = Date.now,
@@ -99,6 +105,7 @@ export class TelegramUserBroadcastWorker {
     this.progressFile = progressFile;
     this.requestsFile = requestsFile;
     this.stateFile = stateFile;
+    this.paymentLedger = paymentLedger;
     this.groupId = String(groupId);
     this.sendIntervalMs = sendIntervalMs;
     this.now = now;
@@ -336,9 +343,10 @@ export class TelegramUserBroadcastWorker {
         const recipient = job.recipients[nextIndex];
         const userId = String(recipient.userId);
         const latestProgress = this.getProgress();
-        const knownStudent = Object.values(latestProgress).find(student =>
+        const knownStudentEntry = Object.entries(latestProgress).find(([, student]) =>
           String(student.telegramUserId) === userId &&
           String(student.telegramChatId) === this.groupId);
+        const [knownStudentKey, knownStudent] = knownStudentEntry || [];
         const currentStudent = knownStudent &&
           (job.audience === 'group-members' ||
             isTelegramAnnouncementRecipient(knownStudent, this.groupId))
@@ -347,17 +355,55 @@ export class TelegramUserBroadcastWorker {
         const participant = participantEntities.get(userId);
         const recipientName = knownStudent?.name || knownStudent?.telegramUsername ||
           recipient.name || (participant ? getGroupMemberName(participant) : `Telegram user ${userId}`);
-        if ((job.audience !== 'group-members' && !currentStudent) || !participant) {
-          const reason = !participant
-            ? 'No longer a current group member.'
-            : 'No longer eligible for private announcements.';
+        let skipReason = null;
+        if (!participant) {
+          skipReason = 'No longer a current group member.';
+        } else if (job.audience !== 'group-members' && !currentStudent) {
+          skipReason = 'No longer eligible for private announcements.';
+        }
+        let paymentReminderAttempt = null;
+        if (!skipReason && job.audience === 'unpaid-students') {
+          const lessonStartedAt = getLessonPaymentStartAt(currentStudent);
+          if (!Number.isSafeInteger(currentStudent.lessonsCompleted) ||
+              currentStudent.lessonsCompleted < 3) {
+            skipReason = 'Has not completed at least 3 lessons.';
+          } else if (!lessonStartedAt || !knownStudentKey) {
+            skipReason = 'No current lesson payment period is available.';
+          } else {
+            const payment = this.paymentLedger.getCurrent(knownStudentKey, lessonStartedAt);
+            const delivery = this.paymentLedger.getPaymentInformationDelivery(
+              knownStudentKey,
+              lessonStartedAt
+            );
+            if (!['unpaid', 'rejected'].includes(payment.status)) {
+              skipReason = 'Payment is no longer unpaid.';
+            } else if (delivery.sentAt) {
+              skipReason = 'Payment information was already sent this period.';
+            } else {
+              paymentReminderAttempt = this.paymentLedger.beginPaymentInformationDelivery(
+                knownStudentKey,
+                { enrolledAt: lessonStartedAt, force: true, skipIfSent: true }
+              );
+              if (!paymentReminderAttempt) {
+                const latestDelivery = this.paymentLedger.getPaymentInformationDelivery(
+                  knownStudentKey,
+                  lessonStartedAt
+                );
+                skipReason = latestDelivery.sentAt
+                  ? 'Payment information was already sent this period.'
+                  : 'Payment information is already being sent.';
+              }
+            }
+          }
+        }
+        if (skipReason) {
           skipped += 1;
           recordRecipientResult({
             index: nextIndex,
             userId,
             name: recipientName,
             status: 'skipped',
-            reason
+            reason: skipReason
           });
           nextIndex += 1;
           const stateBeforeSave = this.getState();
@@ -380,6 +426,16 @@ export class TelegramUserBroadcastWorker {
             ? job.text.replaceAll('{{name}}', recipientName)
             : job.text;
           await this.client.sendMessage(participant, { message });
+          if (paymentReminderAttempt) {
+            const recorded = this.paymentLedger.completePaymentInformationDelivery(
+              knownStudentKey,
+              { attemptId: paymentReminderAttempt.attemptId, sent: true }
+            );
+            if (!recorded) {
+              throw new Error('Payment message was sent but its delivery could not be recorded.');
+            }
+            paymentReminderAttempt = null;
+          }
           sent += 1;
           recordRecipientResult({
             index: nextIndex,
@@ -410,6 +466,19 @@ export class TelegramUserBroadcastWorker {
             await new Promise(resolve => setTimeout(resolve, this.sendIntervalMs));
           }
         } catch (error) {
+          if (paymentReminderAttempt) {
+            try {
+              this.paymentLedger.completePaymentInformationDelivery(knownStudentKey, {
+                attemptId: paymentReminderAttempt.attemptId,
+                sent: false,
+                error: error.message || 'Telegram payment message delivery failed.'
+              });
+            } catch (recordError) {
+              this.logger.error(
+                `[Telegram broadcast] Could not record payment reminder failure for ${knownStudentKey}: ${recordError.message}`
+              );
+            }
+          }
           const floodWaitSeconds = Number(error?.seconds);
           if (Number.isSafeInteger(floodWaitSeconds) && floodWaitSeconds > 0) {
             const retryAt = new Date(this.now() + floodWaitSeconds * 1000).toISOString();

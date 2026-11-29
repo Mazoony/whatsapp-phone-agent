@@ -588,6 +588,61 @@ test('Telegram records group payment questions and answers them in private', asy
   assert.match(sent.at(-1).text, /17 ألف جنيه سوداني/);
 });
 
+test('Telegram lesson-five payment reminder is a tracked fallback for unpaid students', async t => {
+  const { agent, paymentLedger, sent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const enrolledAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const state = {
+    ...agent.progress[studentKey],
+    firstLessonStartedAt: enrolledAt,
+    lessonsCompleted: 5
+  };
+  agent.progress[studentKey] = state;
+  agent.saveProgress();
+
+  await agent.sendLessonCompletionMilestones('44', studentKey, state);
+
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /إكمال 5 دروس بنجاح/);
+  assert.match(sent[0].text, /17 ألف جنيه سوداني/);
+  assert.match(sent[0].text, /2865022/);
+  assert.equal(paymentLedger.getPaymentInformationDelivery(studentKey, enrolledAt).status, 'sent');
+  await agent.sendLessonCompletionMilestones('44', studentKey, state);
+  assert.equal(sent.length, 1);
+});
+
+test('Telegram lesson-five reminder skips a paid student or an already-delivered reminder', async t => {
+  const paidFixture = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const enrolledAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const state = {
+    ...paidFixture.agent.progress[studentKey],
+    firstLessonStartedAt: enrolledAt,
+    lessonsCompleted: 5
+  };
+  paidFixture.agent.progress[studentKey] = state;
+  paidFixture.paymentLedger.setStatus(studentKey, {
+    enrolledAt,
+    status: 'paid'
+  });
+  await paidFixture.agent.sendLessonCompletionMilestones('44', studentKey, state);
+  assert.deepEqual(paidFixture.sent, []);
+
+  const remindedFixture = createFixture(t);
+  remindedFixture.agent.progress[studentKey] = state;
+  const attempt = remindedFixture.paymentLedger.beginPaymentInformationDelivery(studentKey, {
+    enrolledAt,
+    force: true
+  });
+  assert.ok(attempt);
+  assert.equal(remindedFixture.paymentLedger.completePaymentInformationDelivery(studentKey, {
+    attemptId: attempt.attemptId,
+    sent: true
+  }), true);
+  await remindedFixture.agent.sendLessonCompletionMilestones('44', studentKey, state);
+  assert.deepEqual(remindedFixture.sent, []);
+});
+
 test('Telegram recovers unchecked submissions saved before the bot stopped', async t => {
   const { agent } = createFixture(t);
   const firstStudentKey = 'telegram:-100123:44';
@@ -966,6 +1021,64 @@ test('Telegram admin task recheck grades the latest saved submission without tre
     message.text.includes('راجع الأستاذ إجابتك مرة تانية')));
 });
 
+test('Telegram applies a queued teacher approval to only the reviewed uncertain answers', async t => {
+  let gradingCalls = 0;
+  const { agent, sent, lessonManager, lessonSkipQueue } = createFixture(t, {
+    evaluateTask: async (_lesson, _submission, _studentName, { pendingQuestionNumbers }) => {
+      gradingCalls += 1;
+      return {
+        isTaskSubmission: true,
+        allCorrect: false,
+        answeredQuestionNumbers: pendingQuestionNumbers,
+        correctQuestionNumbers: [],
+        uncertainQuestionNumbers: pendingQuestionNumbers,
+        incorrectAnswers: []
+      };
+    }
+  });
+  const studentKey = 'telegram:-100123:44';
+  const lesson = lessonManager.lessonsConfig.grade_3_secondary.lessons[0];
+  lesson.taskMessage = '1. First question\n2. Second question';
+  lesson.answerKey = ['first answer', 'second answer'];
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  await agent.handleUpdate(privateUpdate({ text: 'a valid paraphrase' }));
+
+  const student = agent.progress[studentKey];
+  assert.deepEqual(student.lastTaskSubmission.reviewQuestionNumbers, [1, 2]);
+  assert.equal(student.status, 'awaiting_reattempt');
+  const queueApproval = questionNumbers => lessonSkipQueue.enqueue({
+    requestType: 'approve_task_review',
+    platform: 'Telegram',
+    studentKey,
+    chatId: '-100123',
+    userId: '44',
+    gradeKey: student.grade,
+    track: 'grammar',
+    currentLessonId: student.currentLessonId,
+    nextLessonId: student.currentLessonId,
+    nextLessonTitle: 'Apply teacher-reviewed answers',
+    submittedAt: student.lastTaskSubmission.submittedAt,
+    questionNumbers
+  });
+  queueApproval([1]);
+
+  await agent.processPendingLessonSkips();
+
+  assert.equal(gradingCalls, 1);
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_1');
+  assert.deepEqual(agent.progress[studentKey].correctQuestionNumbers, [1]);
+  assert.deepEqual(agent.progress[studentKey].lastTaskSubmission.reviewQuestionNumbers, [2]);
+  queueApproval([2]);
+  await agent.processPendingLessonSkips();
+
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_2');
+  assert.deepEqual(agent.progress[studentKey].lastTaskSubmission.reviewQuestionNumbers, []);
+  assert.equal(lessonSkipQueue.latestForStudent(studentKey).status, 'sent');
+  assert.ok(sent.some(message =>
+    String(message.chatId) === '44' && message.type === 'text' &&
+    message.text.includes('الأستاذ')));
+});
+
 test('Telegram admin reminder sends the standard private reminder without changing lesson progress', async t => {
   const { agent, sent, lessonSkipQueue } = createFixture(t);
   const studentKey = 'telegram:-100123:44';
@@ -1046,6 +1159,42 @@ test('Telegram bot uses feminine wording for clearly female names and supports a
   agent.studentGenderStore.set(studentKey, 'male');
   await agent.bot.sendMessage('44', 'إنت مسجل معانا، أرسلها هسي.');
   assert.equal(sent.at(-1).text, 'إنت مسجل معانا، أرسلها هسي.');
+});
+
+test('Telegram reuses a manually recorded gender for an exact normalized name on new joins', async t => {
+  const { agent, sent, directory } = createFixture(t, { privateChatStarted: false });
+  const genderStore = createTelegramStudentGenderStore(
+    path.join(directory, 'telegram_student_gender.json')
+  );
+  agent.studentGenderStore = genderStore;
+  const knownStudentKey = 'telegram:-100123:45';
+  agent.progress[knownStudentKey] = {
+    grade: 'grade_3_secondary',
+    status: 'awaiting_content',
+    telegramChatId: '-100123',
+    telegramUserId: 45,
+    name: 'آمِنَة Ali'
+  };
+  genderStore.set(knownStudentKey, 'female');
+  agent.saveProgress();
+
+  await agent.handleUpdate({
+    update_id: 91,
+    message: {
+      message_id: 92,
+      date: 1_797_000_100,
+      chat: { id: -100123, type: 'supergroup' },
+      new_chat_members: [{ id: 46, first_name: 'أمنة', last_name: 'Hassan' }]
+    }
+  });
+
+  const studentKey = 'telegram:-100123:46';
+  assert.equal(agent.progress[studentKey].inferredGender, 'female');
+  assert.equal(agent.progress[studentKey].inferredGenderSource, 'inferred from recorded name');
+  agent.progress[studentKey].telegramPrivateChatId = '46';
+  agent.saveProgress();
+  await agent.bot.sendMessage('46', 'إنت مسجل معانا، أرسلها هسي.');
+  assert.equal(sent.at(-1).text, 'إنتي مسجلة معانا، أرسليها هسي.');
 });
 
 test('Telegram accepts a typo-corrected answer and shows the right spelling privately', async t => {
@@ -1918,6 +2067,29 @@ test('Telegram clears previously accepted answers when an active lesson task cha
   assert.ok(sent.some(message =>
     message.type === 'text' && message.chatId === '44' &&
     message.text.includes('كل الإجابات صحيحة')));
+});
+
+test('Telegram clears previously accepted answers when lesson source notes change', async t => {
+  const { agent, lessonManager } = createFixture(t);
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const student = agent.progress['telegram:-100123:44'];
+  student.correctQuestionNumbers = [1];
+  lessonManager.lessonsConfig.grade_3_secondary.lessons[0].sourceNotes =
+    'The video adds a new fact needed to answer the exercise.';
+  let gradedQuestions;
+  agent.evaluateTask = async (_lesson, _submission, _studentName, { pendingQuestionNumbers }) => {
+    gradedQuestions = pendingQuestionNumbers;
+    return {
+      isTaskSubmission: true,
+      allCorrect: true,
+      answeredQuestionNumbers: pendingQuestionNumbers,
+      correctQuestionNumbers: pendingQuestionNumbers
+    };
+  };
+
+  await agent.handleUpdate(privateUpdate({ text: 'updated answer' }));
+
+  assert.deepEqual(gradedQuestions, [1]);
 });
 
 test('Telegram keeps lesson answers and grading feedback out of the group', async t => {

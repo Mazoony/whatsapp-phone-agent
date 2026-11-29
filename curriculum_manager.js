@@ -6,6 +6,7 @@ const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const LESSONS_FILE = path.resolve(APP_DIR, 'lessons.json');
 export const LESSON_MEDIA_DIR = path.resolve(APP_DIR, 'media', 'lessons');
 export const MAX_LESSON_VIDEO_BYTES = 300 * 1024 * 1024;
+export const MAX_LESSON_SOURCE_NOTES_LENGTH = 20_000;
 export const LESSON_COLLECTIONS = {
   treasure_island: {
     gradeKey: 'grade_3_secondary',
@@ -280,6 +281,7 @@ export function getGradeCurriculum(gradeKey, lessonsConfig = null, { filePath = 
       introMessage: lesson.introMessage || '',
       hasExercise: lesson.hasExercise !== false,
       taskMessage: lesson.taskMessage || '',
+      sourceNotes: lesson.sourceNotes || '',
       answerKey,
       answerCount: answerKey.length
     };
@@ -350,6 +352,14 @@ export function saveLesson({
     throw new Error('Video-only lessons are currently supported for sequential lessons only.');
   }
   const taskMessage = hasExercise ? String(lesson.taskMessage || '').trim() : '';
+  if (typeof lesson.sourceNotes !== 'undefined' &&
+      typeof lesson.sourceNotes !== 'string') {
+    throw new Error('Lesson source notes must be text.');
+  }
+  const sourceNotes = String(lesson.sourceNotes || '').trim();
+  if (sourceNotes.length > MAX_LESSON_SOURCE_NOTES_LENGTH) {
+    throw new Error(`Lesson source notes must be ${MAX_LESSON_SOURCE_NOTES_LENGTH.toLocaleString()} characters or fewer.`);
+  }
 
   let answerKey = [];
   if (!hasExercise) {
@@ -455,6 +465,7 @@ export function saveLesson({
       : `يا هلا بيك! دي الحصة: ${title}. برسل ليك الفيديو هسي 👇`),
     hasExercise,
     taskMessage,
+    sourceNotes,
     answerKey
   };
 
