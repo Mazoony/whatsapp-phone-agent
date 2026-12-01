@@ -2176,6 +2176,15 @@ test('overview and student progress report Telegram learner joins and lesson act
         lastActivityAt: new Date(now).toISOString(),
         submissionsReceived: 2,
         lessonsCompleted: 1,
+        lessonCompletionTimestamps: [
+          new Date(now).toISOString(),
+          '2026-10-15T21:00:00.000Z',
+          '2026-10-15T20:59:59.999Z',
+          new Date(now + 1000).toISOString()
+        ],
+        telegramLessonTracks: {
+          spine: { lessonCompletionTimestamps: [new Date(now).toISOString()] }
+        },
         activityTimestamps: [
           new Date(now - day).toISOString(),
           new Date(now).toISOString()
@@ -2192,21 +2201,42 @@ test('overview and student progress report Telegram learner joins and lesson act
         groupLeftAt: new Date(now - day / 2).toISOString(),
         deliveredAt: new Date(now - day).toISOString(),
         submissionsReceived: 1,
+        lessonCompletionTimestamps: [new Date(now - 1000).toISOString()]
       }
-    }
+    },
+    telegramGroupRosterIsFresh: true,
+    telegramGroupRoster: [
+      { userId: '41', joinedAt: new Date(now).toISOString() },
+      { userId: '50', joinedAt: new Date(now - 30 * 60 * 1000).toISOString() },
+      { userId: '51', joinedAt: new Date(now - 60 * 60 * 1000).toISOString() },
+      { userId: '52', joinedAt: new Date(now + 1000).toISOString() }
+    ]
   };
 
-  const overview = getDashboardOverview(data, nowSeconds, 'UTC');
+  const overview = getDashboardOverview(data, nowSeconds, 'Africa/Mogadishu');
   assert.equal(overview.studentsWithProgress, 3);
   assert.equal(overview.awaitingTask, 2);
   assert.equal(overview.awaitingReattempt, 1);
   assert.equal(overview.telegramStudents, 2);
-  assert.equal(overview.telegramJoinedToday, 1);
-  assert.equal(overview.telegramJoinedLast7Days, 2);
-  assert.equal(overview.telegramDailyJoins.at(-1).students, 1);
+  assert.equal(overview.telegramJoinedToday, 3);
+  assert.equal(overview.telegramJoinedLast7Days, 4);
+  assert.equal(overview.telegramDailyJoins.at(-1).students, 3);
   assert.equal(overview.telegramDailyJoins.at(-2).students, 1);
 
-  const progress = listDashboardStudentProgress(data, nowSeconds, 'UTC');
+  const staleOverview = getDashboardOverview(
+    { ...data, telegramGroupRosterIsFresh: false },
+    nowSeconds,
+    'Africa/Mogadishu'
+  );
+  assert.equal(staleOverview.telegramJoinedToday, 1);
+  const staleProgress = listDashboardStudentProgress(
+    { ...data, telegramGroupRosterIsFresh: false },
+    nowSeconds,
+    'Africa/Mogadishu'
+  );
+  assert.equal(staleProgress.insights.telegramEnrollment.joinedToday, 1);
+
+  const progress = listDashboardStudentProgress(data, nowSeconds, 'Africa/Mogadishu');
   assert.equal(progress.total, 3);
   const telegram = progress.students.filter(student => student.platform === 'Telegram');
   assert.deepEqual(telegram.map(student => student.name).sort(), ['Amina Telegram', 'Musa Telegram']);
@@ -2219,8 +2249,9 @@ test('overview and student progress report Telegram learner joins and lesson act
   assert.equal(amina.groupLeftAt, null);
   assert.equal(progress.insights.engagementTrend.at(-1).telegramActiveStudents, 1);
   assert.equal(progress.insights.engagementTrend.at(-2).telegramActiveStudents, 2);
-  assert.equal(progress.insights.telegramEnrollment.joinedToday, 1);
-  assert.equal(progress.insights.telegramEnrollment.joinedLast7Days, 2);
+  assert.equal(progress.insights.telegramEnrollment.joinedToday, 3);
+  assert.equal(progress.insights.telegramEnrollment.joinedLast7Days, 4);
+  assert.equal(progress.insights.telegramEnrollment.lessonsCompletedToday, 3);
   assert.equal(progress.insights.engagementTrend.at(-1).activeStudents, 1);
   const musa = telegram.find(student => student.name === 'Musa Telegram');
   assert.equal(musa.joinedAt, new Date(now - day).toISOString());

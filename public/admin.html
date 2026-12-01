@@ -11,8 +11,12 @@
       if (localStorage.getItem('eshool-dashboard-theme') === 'dark') {
         document.documentElement.dataset.theme = 'dark';
       }
+      const savedPalette = localStorage.getItem('eshool-dashboard-palette');
+      if (['harbor-slate', 'coral-slate', 'peach-midnight'].includes(savedPalette)) {
+        document.documentElement.dataset.palette = savedPalette;
+      }
     } catch (error) {
-      console.warn('[Dashboard] Could not read saved theme:', error.message);
+      console.warn('[Dashboard] Could not read saved appearance:', error.message);
     }
   </script>
   <style>
@@ -93,6 +97,234 @@
       --sidebar-badge-ink: #17362e;
       --shadow: 0 12px 30px rgba(0, 0, 0, .2);
       --chat-doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='none' stroke='%239eb8a8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' opacity='.12'%3E%3Cpath d='M29 28c7-11 20-5 18 4-1 5-7 8-12 6l-5 5 1-8c-5-1-6-4-2-7zM133 31l3 7 7 1-6 4 1 7-6-4-6 4 2-7-6-4 7-1zM184 83c0-7 6-12 13-12s13 5 13 12-6 12-13 12h-3l-6 5 1-7c-3-2-5-6-5-10zM61 100c-7-7-18-2-15 6 2 5 8 6 12 3 3 5 10 5 12 0 3-8-5-14-9-9zM112 121c0-8 7-15 15-15s15 7 15 15-7 15-15 15-15-7-15-15zm7 0h16m-8-8v16M28 177c9-11 17-11 25 0-8 11-16 11-25 0zm5 0h15M93 184c0-5 4-9 9-9s9 4 9 9-4 9-9 9-9-4-9-9zm9-18v5m0 27v5m-18-19h5m27 0h5M169 167c7 3 12 9 13 17-8 0-14-4-18-10m4-7c-1 8-5 15-12 19m13-19-1 14M77 39c-5 2-8 7-8 12 0 7 5 12 12 12 6 0 11-5 11-11 0-4-2-7-5-9'/%3E%3C/g%3E%3C/svg%3E");
+    }
+    :root[data-palette="harbor-slate"] {
+      --ink: #353535;
+      --muted: #59696a;
+      --line: #d9d9d9;
+      --paper: #ffffff;
+      --canvas: #f4f6f6;
+      --green: #3c6e71;
+      --green-soft: #e7f0f0;
+      --chart-blue: #284b63;
+      --chart-purple: #3c6e71;
+      --badge-bg: #e7f0f0;
+      --badge-ink: #284b63;
+      --sidebar-bg: #284b63;
+      --sidebar-fg: #ffffff;
+      --sidebar-icon: #d9d9d9;
+      --sidebar-hover: #355a70;
+      --sidebar-active-bg: #3c6e71;
+      --sidebar-primary: #ffffff;
+      --sidebar-divider: #627b89;
+      --sidebar-muted: #d9d9d9;
+      --sidebar-note-bg: #203b4e;
+      --sidebar-note-ink: #ffffff;
+      --sidebar-logo-bg: #ffffff;
+      --sidebar-logo-ink: #284b63;
+      --sidebar-focus: #d9d9d9;
+      --sidebar-tooltip-bg: #353535;
+      --sidebar-tooltip-ink: #ffffff;
+      --sidebar-badge-bg: #ffffff;
+      --sidebar-badge-ink: #284b63;
+      --shadow: 0 12px 30px rgba(40, 75, 99, .09);
+    }
+    :root[data-theme="dark"][data-palette="harbor-slate"] {
+      --ink: #f2f4f4;
+      --muted: #b7c3c4;
+      --line: #45575b;
+      --paper: #252d30;
+      --canvas: #171f22;
+      --green: #80b7b9;
+      --green-soft: #2b4144;
+      --chart-blue: #8ab3c4;
+      --chart-purple: #72a0b7;
+      --badge-bg: #284b63;
+      --badge-ink: #f2f4f4;
+      --sidebar-bg: #172d3a;
+      --sidebar-fg: #f2f4f4;
+      --sidebar-icon: #d9d9d9;
+      --sidebar-hover: #254455;
+      --sidebar-active-bg: #31555d;
+      --sidebar-primary: #a7d2d3;
+      --sidebar-divider: #405e6b;
+      --sidebar-muted: #b7c9cd;
+      --sidebar-note-bg: #203e50;
+      --sidebar-note-ink: #e7eeee;
+      --sidebar-logo-bg: #d9d9d9;
+      --sidebar-logo-ink: #284b63;
+      --sidebar-focus: #a7d2d3;
+      --sidebar-tooltip-bg: #101a20;
+      --sidebar-tooltip-ink: #f2f4f4;
+      --sidebar-badge-bg: #d9d9d9;
+      --sidebar-badge-ink: #284b63;
+      --shadow: 0 12px 30px rgba(0, 0, 0, .3);
+    }
+    :root[data-palette="coral-slate"] {
+      --ink: #2d3142;
+      --muted: #4f5d75;
+      --line: #bfc0c0;
+      --paper: #ffffff;
+      --canvas: #f5f5f5;
+      --green: #b4512d;
+      --green-soft: #fbe9e2;
+      --chart-blue: #4f5d75;
+      --chart-purple: #ef8354;
+      --badge-bg: #fbe9e2;
+      --badge-ink: #2d3142;
+      --sidebar-bg: #2d3142;
+      --sidebar-fg: #ffffff;
+      --sidebar-icon: #bfc0c0;
+      --sidebar-hover: #4f5d75;
+      --sidebar-active-bg: #ef8354;
+      --sidebar-primary: #2d3142;
+      --sidebar-divider: #4f5d75;
+      --sidebar-muted: #bfc0c0;
+      --sidebar-note-bg: #4f5d75;
+      --sidebar-note-ink: #ffffff;
+      --sidebar-logo-bg: #ef8354;
+      --sidebar-logo-ink: #2d3142;
+      --sidebar-focus: #ef8354;
+      --sidebar-tooltip-bg: #2d3142;
+      --sidebar-tooltip-ink: #ffffff;
+      --sidebar-badge-bg: #ef8354;
+      --sidebar-badge-ink: #2d3142;
+      --shadow: 0 12px 30px rgba(45, 49, 66, .12);
+    }
+    :root[data-theme="dark"][data-palette="coral-slate"] {
+      --ink: #f5f5f5;
+      --muted: #bfc0c0;
+      --line: #4f5d75;
+      --paper: #252936;
+      --canvas: #191c27;
+      --green: #ef8354;
+      --green-soft: #493129;
+      --chart-blue: #bfc0c0;
+      --chart-purple: #ef8354;
+      --badge-bg: #4f5d75;
+      --badge-ink: #ffffff;
+      --sidebar-bg: #191c27;
+      --sidebar-fg: #f5f5f5;
+      --sidebar-icon: #bfc0c0;
+      --sidebar-hover: #2d3142;
+      --sidebar-active-bg: #ef8354;
+      --sidebar-primary: #2d3142;
+      --sidebar-divider: #4f5d75;
+      --sidebar-muted: #bfc0c0;
+      --sidebar-note-bg: #2d3142;
+      --sidebar-note-ink: #f5f5f5;
+      --sidebar-logo-bg: #ef8354;
+      --sidebar-logo-ink: #2d3142;
+      --sidebar-focus: #ef8354;
+      --sidebar-tooltip-bg: #10121a;
+      --sidebar-tooltip-ink: #f5f5f5;
+      --sidebar-badge-bg: #ef8354;
+      --sidebar-badge-ink: #2d3142;
+      --shadow: 0 12px 30px rgba(0, 0, 0, .32);
+    }
+    :root[data-palette="coral-slate"] .nav-item.active {
+      color: #2d3142;
+    }
+    :root[data-palette="coral-slate"] .nav-item.active .nav-icon {
+      color: #2d3142;
+    }
+    :root[data-theme="dark"][data-palette="coral-slate"] .send-lesson-button,
+    :root[data-theme="dark"][data-palette="coral-slate"] .payment-ledger-save,
+    :root[data-theme="dark"][data-palette="coral-slate"] .primary-button,
+    :root[data-theme="dark"][data-palette="coral-slate"] .dashboard-dialog-actions .dashboard-dialog-confirm,
+    :root[data-theme="dark"][data-palette="coral-slate"] .telegram-period-presets button[aria-pressed="true"] {
+      color: #2d3142;
+    }
+    :root[data-theme="dark"][data-palette="coral-slate"] .send-lesson-button:hover:not(:disabled),
+    :root[data-theme="dark"][data-palette="coral-slate"] .payment-ledger-save:hover:not(:disabled),
+    :root[data-theme="dark"][data-palette="coral-slate"] .primary-button:hover:not(:disabled),
+    :root[data-theme="dark"][data-palette="coral-slate"] .dashboard-dialog-actions .dashboard-dialog-confirm:hover {
+      border-color: #b4512d;
+      background: #b4512d;
+      color: #ffffff;
+    }
+    :root[data-palette="peach-midnight"] {
+      --ink: #2a324b;
+      --muted: #767b91;
+      --line: #c7ccdb;
+      --paper: #ffffff;
+      --canvas: #f5f6f9;
+      --green: #2a324b;
+      --green-soft: #e1e5ee;
+      --chart-blue: #767b91;
+      --chart-purple: #f7c59f;
+      --badge-bg: #e1e5ee;
+      --badge-ink: #2a324b;
+      --sidebar-bg: #2a324b;
+      --sidebar-fg: #ffffff;
+      --sidebar-icon: #c7ccdb;
+      --sidebar-hover: #3d4762;
+      --sidebar-active-bg: #f7c59f;
+      --sidebar-primary: #2a324b;
+      --sidebar-divider: #767b91;
+      --sidebar-muted: #c7ccdb;
+      --sidebar-note-bg: #3d4762;
+      --sidebar-note-ink: #ffffff;
+      --sidebar-logo-bg: #f7c59f;
+      --sidebar-logo-ink: #2a324b;
+      --sidebar-focus: #f7c59f;
+      --sidebar-tooltip-bg: #2a324b;
+      --sidebar-tooltip-ink: #ffffff;
+      --sidebar-badge-bg: #f7c59f;
+      --sidebar-badge-ink: #2a324b;
+      --shadow: 0 12px 30px rgba(42, 50, 75, .12);
+    }
+    :root[data-theme="dark"][data-palette="peach-midnight"] {
+      --ink: #f5f6f9;
+      --muted: #c7ccdb;
+      --line: #4c556d;
+      --paper: #252c3e;
+      --canvas: #171c2b;
+      --green: #f7c59f;
+      --green-soft: #44392f;
+      --chart-blue: #c7ccdb;
+      --chart-purple: #f7c59f;
+      --badge-bg: #3d4762;
+      --badge-ink: #f5f6f9;
+      --sidebar-bg: #171c2b;
+      --sidebar-fg: #f5f6f9;
+      --sidebar-icon: #c7ccdb;
+      --sidebar-hover: #2a324b;
+      --sidebar-active-bg: #f7c59f;
+      --sidebar-primary: #2a324b;
+      --sidebar-divider: #4c556d;
+      --sidebar-muted: #c7ccdb;
+      --sidebar-note-bg: #2a324b;
+      --sidebar-note-ink: #f5f6f9;
+      --sidebar-logo-bg: #f7c59f;
+      --sidebar-logo-ink: #2a324b;
+      --sidebar-focus: #f7c59f;
+      --sidebar-tooltip-bg: #111522;
+      --sidebar-tooltip-ink: #f5f6f9;
+      --sidebar-badge-bg: #f7c59f;
+      --sidebar-badge-ink: #2a324b;
+      --shadow: 0 12px 30px rgba(0, 0, 0, .32);
+    }
+    :root[data-palette="peach-midnight"] .nav-item.active {
+      color: #2a324b;
+    }
+    :root[data-palette="peach-midnight"] .nav-item.active .nav-icon {
+      color: #2a324b;
+    }
+    :root[data-theme="dark"][data-palette="peach-midnight"] .send-lesson-button,
+    :root[data-theme="dark"][data-palette="peach-midnight"] .payment-ledger-save,
+    :root[data-theme="dark"][data-palette="peach-midnight"] .primary-button,
+    :root[data-theme="dark"][data-palette="peach-midnight"] .dashboard-dialog-actions .dashboard-dialog-confirm,
+    :root[data-theme="dark"][data-palette="peach-midnight"] .telegram-period-presets button[aria-pressed="true"] {
+      color: #2a324b;
+    }
+    :root[data-theme="dark"][data-palette="peach-midnight"] .send-lesson-button:hover:not(:disabled),
+    :root[data-theme="dark"][data-palette="peach-midnight"] .payment-ledger-save:hover:not(:disabled),
+    :root[data-theme="dark"][data-palette="peach-midnight"] .primary-button:hover:not(:disabled),
+    :root[data-theme="dark"][data-palette="peach-midnight"] .dashboard-dialog-actions .dashboard-dialog-confirm:hover {
+      border-color: #e5b58f;
+      background: #e5b58f;
+      color: #2a324b;
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--canvas); color: var(--ink); font: 14px/1.5 Inter, ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
@@ -236,6 +468,8 @@
     .top-actions { display: flex; align-items: center; gap: 10px; }
     .header-icon-button, .header-icon-status { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--paper); }
     .header-icon-button { padding: 0; cursor: pointer; }
+    .header-palette-select { max-width: 150px; height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--paper); font-size: 11px; }
+    .header-palette-select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     .header-icon-button:hover:not(:disabled) { border-color: var(--green); color: var(--green); }
     .header-icon-button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     .header-icon-button svg, .header-icon-status svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -686,6 +920,7 @@
     .payment-calendar-nav button:disabled { opacity: .45; cursor: not-allowed; }
     .payment-calendar-month { font-size: 15px; font-weight: 750; }
     .payment-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .telegram-payment-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .metrics, .gender-statistics, .score-distribution-grid, .telegram-class-grid,
     .telegram-stats-summary, .weekly-chat-summary, .payment-summary-grid,
     .roster-insights, .columns, .agent-runtime-grid {
@@ -847,7 +1082,8 @@
     .presence-timeline .online-label { color: #16804b; font-weight: 700; }
     .activity-chart-title { margin: 12px 0 0; font-size: 10px; color: #52635a; font-weight: 700; }
     .student-insight-chart { display: grid; grid-template-columns: repeat(30, minmax(3px, 1fr)); align-items: end; gap: 3px; min-height: 180px; padding: 12px 8px 28px; }
-    .telegram-enrollment-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+    .telegram-enrollment-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+    .telegram-enrollment-sync-status { min-height: 16px; margin: 4px 0 8px; color: var(--muted); font-size: 11px; }
     .telegram-enrollment-panel > .secondary-button { margin-top: 2px; }
     .student-insight-day { display: flex; position: relative; min-width: 0; height: 140px; align-items: end; justify-content: center; }
     .student-insight-day-label { position: absolute; right: 50%; bottom: -21px; transform: translateX(50%); color: #7b8981; font-size: 8px; white-space: nowrap; direction: ltr; }
@@ -2010,6 +2246,12 @@
           <span class="header-icon-status local-tag" id="local-status" role="status" title="Dashboard data is stored and served locally" aria-label="Local only">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
           </span>
+          <select class="header-palette-select" id="dashboard-palette-select" aria-label="Dashboard color palette">
+            <option value="classic">Classic Green</option>
+            <option value="harbor-slate">Harbor Slate</option>
+            <option value="coral-slate">Coral Slate</option>
+            <option value="peach-midnight">Peach Midnight</option>
+          </select>
           <button class="header-icon-button theme-toggle" id="dashboard-theme-toggle" type="button" aria-pressed="false" aria-label="Switch to dark theme" title="Switch to dark theme">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"></path></svg>
           </button>
@@ -2636,7 +2878,7 @@
               <button class="pagination button" id="telegram-payment-month-next" type="button" aria-label="Next month">›</button>
             </div>
           </div>
-          <div class="payment-summary-grid" aria-label="Monthly Telegram payment totals">
+          <div class="payment-summary-grid telegram-payment-summary-grid" aria-label="Monthly and all-time Telegram payment totals">
             <div class="payment-summary-stat">
               <span class="payment-summary-label">Students paid</span>
               <strong class="payment-summary-value" id="telegram-payment-month-student-count">0</strong>
@@ -2653,6 +2895,12 @@
                 <input id="telegram-payment-usd-rate" type="number" min="0" step="any" inputmode="decimal" aria-describedby="telegram-payment-rate-status">
               </label>
               <p class="payment-rate-status" id="telegram-payment-rate-status" aria-live="polite"></p>
+            </div>
+            <div class="payment-summary-stat">
+              <span class="payment-summary-label">USD total · all months</span>
+              <strong class="payment-summary-value" id="telegram-payment-all-time-usd-total">Enter rate</strong>
+              <p class="payment-rate-status" id="telegram-payment-all-time-total">SDG total: 0 SDG</p>
+              <p class="payment-rate-status" id="telegram-payment-all-time-currency-status">Across all recorded payment months</p>
             </div>
           </div>
         </article>
@@ -2732,6 +2980,8 @@
         </div>
         <article class="panel roster-insight-panel telegram-enrollment-panel">
           <h3>Telegram group members</h3>
+          <button class="secondary-button" id="telegram-enrollment-refresh" type="button">Refresh today's statistics</button>
+          <p class="telegram-enrollment-sync-status" id="telegram-enrollment-sync-status" role="status" aria-live="polite"></p>
           <div class="telegram-enrollment-stat-grid" id="telegram-enrollment-summary" aria-live="polite">Loading Telegram enrollment…</div>
           <h4>Join hour by weekday</h4>
           <p class="activity-summary">Counts show recorded joins by hour across all available join history. The Telegram group statistics chart can filter by date range.</p>
@@ -3398,7 +3648,9 @@
     const PAGE_SIZE = 30;
     const CONTACT_PAGE_SIZE = 50;
     const DASHBOARD_THEME_STORAGE_KEY = 'eshool-dashboard-theme';
+    const DASHBOARD_PALETTE_STORAGE_KEY = 'eshool-dashboard-palette';
     const themeToggle = document.querySelector('#dashboard-theme-toggle');
+    const paletteSelect = document.querySelector('#dashboard-palette-select');
     const applyDashboardTheme = theme => {
       const isDark = theme === 'dark';
       document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
@@ -3410,6 +3662,22 @@
         : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"></path></svg>';
     };
     applyDashboardTheme(document.documentElement.dataset.theme);
+    const applyDashboardPalette = palette => {
+      const selectedPalette = ['harbor-slate', 'coral-slate', 'peach-midnight'].includes(palette)
+        ? palette
+        : 'classic';
+      document.documentElement.dataset.palette = selectedPalette;
+      paletteSelect.value = selectedPalette;
+    };
+    applyDashboardPalette(document.documentElement.dataset.palette);
+    paletteSelect.addEventListener('change', () => {
+      applyDashboardPalette(paletteSelect.value);
+      try {
+        localStorage.setItem(DASHBOARD_PALETTE_STORAGE_KEY, paletteSelect.value);
+      } catch (error) {
+        console.warn('[Dashboard] Could not save palette:', error.message);
+      }
+    });
     themeToggle.addEventListener('click', () => {
       const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       const applyAndSaveTheme = () => {
@@ -7603,6 +7871,9 @@
       const joinedLast7Days = Number.isSafeInteger(enrollment?.joinedLast7Days)
         ? enrollment.joinedLast7Days
         : 0;
+      const lessonsCompletedToday = Number.isSafeInteger(enrollment?.lessonsCompletedToday)
+        ? enrollment.lessonsCompletedToday
+        : 0;
       $('#telegram-enrollment-summary').innerHTML = `
         <article class="stat-card">
           <span class="stat-card-label">Tracked accounts</span>
@@ -7612,19 +7883,73 @@
         <article class="stat-card">
           <span class="stat-card-label">Joined today</span>
           <strong class="stat-card-value">${joinedToday.toLocaleString()}</strong>
-          <p class="stat-card-helper">${escapeHtml(formatDateKey(enrollmentEndDate, timeZone))}</p>
+          <p class="stat-card-helper">Unique group members since midnight · ${escapeHtml(formatDateKey(enrollmentEndDate, timeZone))}</p>
         </article>
         <article class="stat-card">
           <span class="stat-card-label">Joined in 7 days</span>
           <strong class="stat-card-value">${joinedLast7Days.toLocaleString()}</strong>
-          <p class="stat-card-helper">Unique tracked learners · 7 calendar days</p>
+          <p class="stat-card-helper">Unique group members · 7 calendar days</p>
+        </article>
+        <article class="stat-card">
+          <span class="stat-card-label">Lessons completed today</span>
+          <strong class="stat-card-value">${lessonsCompletedToday.toLocaleString()}</strong>
+          <p class="stat-card-helper">Recorded completions since midnight</p>
         </article>`;
+      const syncStatus = $('#telegram-enrollment-sync-status');
+      if (enrollment?.groupRosterIsFresh && enrollment.groupRosterSyncedAt) {
+        syncStatus.textContent =
+          `Live group roster synced ${formatTimestampInTimeZone(enrollment.groupRosterSyncedAt, timeZone)}.`;
+      } else {
+        syncStatus.textContent =
+          'Group roster is stale or unavailable; today’s join count currently uses saved progress records only.';
+      }
       renderTelegramJoinHeatmap(
         $('#telegram-enrollment-heatmap'),
         enrollment?.joinPeaksByWeekday || [],
         timeZone
       );
     }
+
+    async function refreshTelegramEnrollmentStats() {
+      const button = $('#telegram-enrollment-refresh');
+      const status = $('#telegram-enrollment-sync-status');
+      button.disabled = true;
+      status.textContent = 'Requesting an updated Telegram group roster…';
+      try {
+        const request = await api('/api/admin/telegram-presence-sync', { method: 'POST' });
+        const requestedAt = Date.parse(request.requestedAt || '');
+        const query = new URLSearchParams({ timeZone: REPORT_TIME_ZONE });
+        for (let attempt = 0; attempt < 15; attempt += 1) {
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          const progress = await api(`/api/admin/telegram-progress?${query}`, {
+            skipDashboardCache: true,
+            forceDashboardRefresh: true
+          });
+          const enrollment = progress.insights?.telegramEnrollment;
+          const syncedAt = Date.parse(enrollment?.groupRosterSyncedAt || '');
+          if (enrollment?.groupRosterIsFresh && Number.isFinite(requestedAt) &&
+              syncedAt >= requestedAt) {
+            renderTelegramEnrollment(
+              enrollment,
+              REPORT_TIME_ZONE,
+              getDateKeyInTimeZone(REPORT_TIME_ZONE)
+            );
+            status.textContent =
+              `Statistics updated from the group roster at ${formatTimestampInTimeZone(enrollment.groupRosterSyncedAt, REPORT_TIME_ZONE)}.`;
+            return;
+          }
+        }
+        throw new Error(
+          'No fresh group roster arrived. Check that the Telegram account sender is running, then try again.'
+        );
+      } catch (error) {
+        status.textContent = `Could not refresh today’s statistics: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    $('#telegram-enrollment-refresh').addEventListener('click', refreshTelegramEnrollmentStats);
 
     function renderPresenceMetrics(presence, containerSelector) {
       const container = $(containerSelector);
@@ -10462,16 +10787,9 @@
       );
     }
 
-    function renderTelegramPaymentSummary() {
-      const monthPayments = telegramPaymentHistory.filter(payment => {
-        const paidAt = new Date(payment.paidAt);
-        return !Number.isNaN(paidAt.getTime()) &&
-          paidAt.getFullYear() === telegramPaymentMonth.getFullYear() &&
-          paidAt.getMonth() === telegramPaymentMonth.getMonth();
-      });
-      const paidStudents = new Set(monthPayments.map(payment => payment.studentKey).filter(Boolean));
+    function getTelegramPaymentTotals(payments) {
       const totalsByCurrency = new Map();
-      for (const payment of monthPayments) {
+      for (const payment of payments) {
         const amount = Number(payment.amount);
         const currency = Number.isFinite(amount) && amount > 0
           ? (payment.currency || 'SDG').toUpperCase()
@@ -10481,6 +10799,19 @@
           : PAYMENT_MONTHLY_AMOUNT_SDG;
         totalsByCurrency.set(currency, (totalsByCurrency.get(currency) || 0) + collected);
       }
+      return totalsByCurrency;
+    }
+
+    function renderTelegramPaymentSummary() {
+      const monthPayments = telegramPaymentHistory.filter(payment => {
+        const paidAt = new Date(payment.paidAt);
+        return !Number.isNaN(paidAt.getTime()) &&
+          paidAt.getFullYear() === telegramPaymentMonth.getFullYear() &&
+          paidAt.getMonth() === telegramPaymentMonth.getMonth();
+      });
+      const paidStudents = new Set(monthPayments.map(payment => payment.studentKey).filter(Boolean));
+      const totalsByCurrency = getTelegramPaymentTotals(monthPayments);
+      const allTimeTotalsByCurrency = getTelegramPaymentTotals(telegramPaymentHistory);
 
       const formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
       const monthFormatter = new Intl.DateTimeFormat(undefined, {
@@ -10498,7 +10829,6 @@
       $('#telegram-payment-month-total').textContent = currencyTotals.length
         ? currencyTotals.map(([currency, amount]) => `${formatter.format(amount)} ${currency}`).join(' · ')
         : '0 SDG';
-
       const totalSdg = totalsByCurrency.get('SDG') || 0;
       const totalUsd = totalsByCurrency.get('USD') || 0;
       const unsupportedCurrencies = currencyTotals
@@ -10506,14 +10836,33 @@
         .map(([currency]) => currency);
       const rate = Number(paymentSdgPerUsd);
       const hasSdg = totalSdg > 0;
+      const allTimeTotalSdg = allTimeTotalsByCurrency.get('SDG') || 0;
+      const allTimeTotalUsd = allTimeTotalsByCurrency.get('USD') || 0;
+      const allTimeUnsupportedCurrencies = [...allTimeTotalsByCurrency.keys()]
+        .filter(currency => currency !== 'SDG' && currency !== 'USD');
+      const hasAllTimeSdg = allTimeTotalSdg > 0;
+      const usdFormatter = new Intl.NumberFormat(undefined, {
+        style: 'currency',
+        currency: 'USD'
+      });
+      $('#telegram-payment-all-time-total').textContent =
+        `SDG total: ${formatter.format(allTimeTotalSdg)} SDG`;
       $('#telegram-payment-usd-rate').value = paymentSdgPerUsd;
       $('#telegram-payment-month-usd-total').textContent =
         hasSdg && (!Number.isFinite(rate) || rate <= 0)
           ? 'Enter rate'
-          : new Intl.NumberFormat(undefined, {
-              style: 'currency',
-              currency: 'USD'
-            }).format(totalUsd + (hasSdg ? totalSdg / rate : 0));
+          : usdFormatter.format(totalUsd + (hasSdg ? totalSdg / rate : 0));
+      $('#telegram-payment-all-time-usd-total').textContent =
+        hasAllTimeSdg && (!Number.isFinite(rate) || rate <= 0)
+          ? allTimeTotalUsd > 0
+            ? `${usdFormatter.format(allTimeTotalUsd)} · Enter rate for SDG`
+            : 'Enter rate to convert SDG'
+          : usdFormatter.format(allTimeTotalUsd +
+            (hasAllTimeSdg ? allTimeTotalSdg / rate : 0));
+      $('#telegram-payment-all-time-currency-status').textContent =
+        allTimeUnsupportedCurrencies.length
+          ? `USD total excludes: ${allTimeUnsupportedCurrencies.join(', ')}.`
+          : 'Across all recorded payment months';
       $('#telegram-payment-rate-status').textContent = hasSdg &&
         (!Number.isFinite(rate) || rate <= 0)
         ? 'Enter a rate greater than zero to calculate the SDG equivalent.'
