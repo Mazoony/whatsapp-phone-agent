@@ -298,6 +298,10 @@ test('Telegram dashboard summary and progress endpoints do not load WhatsApp das
   }));
   const presenceSyncedAt = new Date().toISOString();
   fs.writeFileSync(telegramAccountStateFile, JSON.stringify({
+    worker: {
+      connected: true,
+      lastHeartbeatAt: presenceSyncedAt
+    },
     groupRosterSyncedAt: presenceSyncedAt,
     onlineGroupMembersCount: 7,
     onlineGroupMembersUpdatedAt: presenceSyncedAt,
@@ -471,10 +475,17 @@ test('Telegram dashboard summary and progress endpoints do not load WhatsApp das
   assert.equal(stats.onlineGroupMembersUpdatedAt, presenceSyncedAt);
   assert.equal(stats.onlineGroupMembersLastCheckedAt, presenceSyncedAt);
   assert.equal(stats.trackedLearners, 1);
+  assert.ok(Number.isFinite(Date.parse(stats.generatedAt)));
   assert.equal(stats.joinsToday, 1);
   assert.equal(stats.dailyStats.length, 30);
   assert.equal(stats.dailyStats.at(-1).joins, 1);
   assert.equal(stats.dailyStats.at(-1).activeLearners, 1);
+  assert.equal(stats.dailyJoinHours.length, 30);
+  assert.equal(stats.dailyJoinHours.at(-1).date, stats.periodEnd);
+  assert.equal(
+    stats.dailyJoinHours.at(-1).hours.reduce((total, count) => total + count, 0),
+    stats.dailyStats.at(-1).joins
+  );
   assert.equal(stats.joinWeekdayHours.reduce((total, day) =>
     total + day.hours.reduce((dayTotal, count) => dayTotal + count, 0), 0), 1);
   assert.deepEqual(stats.groupMemberHistory, [
@@ -490,6 +501,9 @@ test('Telegram dashboard summary and progress endpoints do not load WhatsApp das
   assert.equal(historicalStats.periodEnd, '2020-01-30');
   assert.equal(historicalStats.dailyStats.length, 30);
   assert.equal(historicalStats.dailyStats.at(-1).joins, 0);
+  assert.equal(historicalStats.dailyJoinHours.length, 30);
+  assert.ok(historicalStats.dailyJoinHours.every(day =>
+    day.hours.reduce((total, count) => total + count, 0) === 0));
   assert.equal(historicalStats.joinWeekdayHours.reduce((total, day) =>
     total + day.hours.reduce((dayTotal, count) => dayTotal + count, 0), 0), 0);
   assert.deepEqual(historicalStats.groupMemberHistory, [
@@ -531,6 +545,21 @@ test('Telegram dashboard summary and progress endpoints do not load WhatsApp das
   const queuedState = JSON.parse(fs.readFileSync(telegramAccountStateFile, 'utf8'));
   assert.ok(queuedState.groupRosterSyncRequestId);
   assert.equal(queuedState.groupRosterSyncRequestedAt, syncRequest.requestedAt);
+  const staleHeartbeat = new Date(Date.now() - 60 * 1000).toISOString();
+  fs.writeFileSync(telegramAccountStateFile, JSON.stringify({
+    ...queuedState,
+    worker: { connected: true, lastHeartbeatAt: staleHeartbeat }
+  }));
+  const staleWorkerSyncResponse = await fetch(`${origin}/telegram-presence-sync`, {
+    method: 'POST',
+    headers: { Origin: `http://127.0.0.1:${server.address().port}` }
+  });
+  assert.equal(staleWorkerSyncResponse.status, 503);
+  assert.match((await staleWorkerSyncResponse.json()).error, /heartbeat is stale/);
+  assert.equal(
+    JSON.parse(fs.readFileSync(telegramAccountStateFile, 'utf8')).groupRosterSyncRequestId,
+    queuedState.groupRosterSyncRequestId
+  );
   const rejectedSyncResponse = await fetch(`${origin}/telegram-presence-sync`, {
     method: 'POST',
     headers: { Origin: 'https://example.com' }
@@ -555,6 +584,42 @@ test('Telegram dashboard summary and progress endpoints do not load WhatsApp das
 
   const invalidTimeZoneResponse = await fetch(`${origin}/telegram-overview?timeZone=Not%2FAZone`);
   assert.equal(invalidTimeZoneResponse.status, 400);
+});
+
+test('Telegram presence sync only queues when the account sender heartbeat is fresh', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-presence-sync-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const stateFile = path.join(directory, 'telegram_user_broadcast_state.json');
+  const server = createAdminDashboardServer({
+    readData: () => ({}),
+    telegramUserBroadcastFiles: {
+      state: stateFile,
+      requests: path.join(directory, 'telegram_user_broadcasts.json')
+    }
+  });
+  t.after(async () => {
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const syncUrl = `${origin}/api/admin/telegram-presence-sync`;
+  const headers = { Origin: origin };
+  fs.writeFileSync(stateFile, JSON.stringify({
+    worker: {
+      connected: true,
+      lastHeartbeatAt: new Date(Date.now() - 60_000).toISOString()
+    }
+  }));
+  const staleResponse = await fetch(syncUrl, { method: 'POST', headers });
+  assert.equal(staleResponse.status, 503);
+  assert.match((await staleResponse.json()).error, /heartbeat is stale/);
+
+  fs.writeFileSync(stateFile, JSON.stringify({
+    worker: { connected: true, lastHeartbeatAt: new Date().toISOString() }
+  }));
+  const freshResponse = await fetch(syncUrl, { method: 'POST', headers });
+  assert.equal(freshResponse.status, 202);
+  assert.equal((await freshResponse.json()).status, 'queued');
 });
 
 test('Telegram summary reports compare rolling periods and include dated breakdowns', async t => {
@@ -636,6 +701,12 @@ test('Telegram summary reports compare rolling periods and include dated breakdo
   assert.equal(daily.currentStats.totalGroupMembers, 12);
   assert.equal(daily.currentStats.untrackedGroupMembers, 10);
   assert.equal(daily.current.dailyStats.length, 1);
+  assert.equal(daily.current.dailyJoinHours.length, 1);
+  assert.equal(daily.current.dailyJoinHours[0].date, daily.current.startDate);
+  assert.equal(
+    daily.current.dailyJoinHours[0].hours.reduce((total, count) => total + count, 0),
+    daily.current.joins
+  );
   assert.equal(daily.current.joinWeekdayHours.length, 7);
   assert.ok(daily.current.joinWeekdayHours.every(day => day.hours.length === 24));
   assert.equal(
@@ -654,10 +725,37 @@ test('Telegram summary reports compare rolling periods and include dated breakdo
   );
   assert.deepEqual(daily.groupMemberHistory, []);
 
+  const localResponse = await fetch(
+    `${origin}?period=weekly&timeZone=Pacific/Kiritimati`
+  );
+  assert.equal(localResponse.status, 200);
+  const localReport = await localResponse.json();
+  const localJoinParts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Pacific/Kiritimati',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(new Date(today)).map(part => [part.type, part.value])
+  );
+  const localJoinDate = `${localJoinParts.year}-${localJoinParts.month}-${localJoinParts.day}`;
+  const localJoinHours = localReport.current.dailyJoinHours.find(
+    day => day.date === localJoinDate
+  );
+  assert.ok(localJoinHours);
+  assert.equal(localJoinHours.hours[Number(localJoinParts.hour)], 1);
+  assert.ok(localReport.current.dailyJoinHours.every(day => {
+    const dailyStats = localReport.current.dailyStats.find(stats => stats.date === day.date);
+    return day.hours.reduce((total, count) => total + count, 0) === dailyStats.joins;
+  }));
+
   const annualResponse = await fetch(`${origin}?period=annual&timeZone=UTC`);
   assert.equal(annualResponse.status, 200);
   const annual = await annualResponse.json();
   assert.equal(annual.current.dailyStats.length, 365);
+  assert.equal(annual.current.dailyJoinHours.length, 365);
   assert.equal(annual.periodDays, 365);
 
   const workbookResponse = await fetch(`${origin}.xlsx?period=weekly&timeZone=UTC`);
@@ -905,7 +1003,11 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
     grade_3_secondary: { name: 'Third Secondary', lessons: [{ id: 'lesson_1' }] },
     grade_2_secondary: { name: 'Second Secondary', lessons: [{ id: 'lesson_1' }] }
   }));
-  fs.writeFileSync(stateFile, JSON.stringify({ jobs: {} }));
+  fs.writeFileSync(stateFile, JSON.stringify({
+    jobs: {},
+    groupRosterSyncedAt: new Date(now).toISOString(),
+    groupRoster: [{ userId: '58', joinedAt: recent(60 * 1000) }]
+  }));
   const server = createAdminDashboardServer({
     readData: () => {
       throw new Error('Telegram-only endpoint must not read WhatsApp dashboard data.');
@@ -931,7 +1033,8 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
   assert.equal(response.status, 200);
   const overview = await response.json();
   assert.equal(overview.telegramStudents, 3);
-  assert.equal(overview.telegramJoinedLast7Days, 2);
+  assert.equal(overview.telegramJoinedToday, 2);
+  assert.equal(overview.telegramJoinedLast7Days, 3);
   assert.equal(overview.telegramLessonsCompleted, 3);
   assert.equal(overview.awaitingTask, 0);
   assert.equal(overview.awaitingReattempt, 1);
@@ -939,6 +1042,8 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
   assert.deepEqual(overview.telegramClasses.map(classStats => ({
     grade: classStats.grade,
     students: classStats.students,
+    joinedToday: classStats.joinedToday,
+    joinedLast7Days: classStats.joinedLast7Days,
     lessonsCompleted: classStats.lessonsCompleted,
     awaitingTask: classStats.awaitingTask,
     awaitingReattempt: classStats.awaitingReattempt,
@@ -948,6 +1053,8 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
     {
       grade: 'grade_2_secondary',
       students: 1,
+      joinedToday: 0,
+      joinedLast7Days: 1,
       lessonsCompleted: 2,
       awaitingTask: 0,
       awaitingReattempt: 1,
@@ -957,6 +1064,8 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
     {
       grade: 'grade_3_secondary',
       students: 1,
+      joinedToday: 2,
+      joinedLast7Days: 2,
       lessonsCompleted: 1,
       awaitingTask: 0,
       awaitingReattempt: 0,
@@ -966,6 +1075,8 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
     {
       grade: 'unassigned',
       students: 1,
+      joinedToday: 0,
+      joinedLast7Days: 0,
       lessonsCompleted: 0,
       awaitingTask: 0,
       awaitingReattempt: 0,
@@ -2258,6 +2369,115 @@ test('overview and student progress report Telegram learner joins and lesson act
   assert.equal(musa.groupMembershipStatus, 'left');
   assert.equal(musa.groupLeftAt, new Date(now - day / 2).toISOString());
   assert.equal(musa.incomingMessagesLast7Days, 1);
+});
+
+test('lesson participation counts unique Telegram learners by sequential lesson', () => {
+  const grade = 'grade_3_secondary';
+  const progress = listDashboardStudentProgress({
+    ...sampleData,
+    lessons: {
+      [grade]: {
+        name: 'Third Secondary',
+        lessons: [
+          { id: 'lesson_1', title: 'Lesson One' },
+          { id: 'lesson_2', title: 'Lesson Two' },
+          { id: 'lesson_3', title: 'Lesson Three' }
+        ]
+      }
+    },
+    telegramProgress: {
+      'telegram:-100:11': {
+        telegramUserId: 11,
+        grade,
+        lessonHistory: ['lesson_1', 'lesson_2'],
+        currentLessonId: 'lesson_2',
+        currentLessonIndex: 1,
+        status: 'awaiting_task',
+        lessonCompletionCounts: { lesson_1: 1 }
+      },
+      'telegram:-101:11': {
+        telegramUserId: 11,
+        grade,
+        lessonHistory: ['lesson_1'],
+        currentLessonId: 'lesson_1',
+        status: 'awaiting_task',
+        lessonCompletionCounts: { lesson_1: 1 }
+      },
+      'telegram:-100:12': {
+        telegramUserId: 12,
+        grade,
+        currentLessonId: 'lesson_2',
+        currentLessonIndex: 1,
+        status: 'awaiting_reattempt',
+        lessonCompletionCounts: { lesson_1: 2 }
+      },
+      'telegram:-100:13': {
+        telegramUserId: 13,
+        grade,
+        currentLessonId: 'lesson_1',
+        status: 'awaiting_task'
+      }
+    }
+  });
+
+  assert.deepEqual(progress.insights.lessonParticipationByGrade, [{
+    gradeKey: grade,
+    gradeName: 'Third Secondary',
+    lessons: [
+      {
+        id: 'lesson_1',
+        title: 'Lesson One',
+        studentsReached: 3,
+        studentsCompleted: 2,
+        studentsInProgress: 2,
+        dropFromPrevious: null
+      },
+      {
+        id: 'lesson_2',
+        title: 'Lesson Two',
+        studentsReached: 2,
+        studentsCompleted: 0,
+        studentsInProgress: 2,
+        dropFromPrevious: 1
+      },
+      {
+        id: 'lesson_3',
+        title: 'Lesson Three',
+        studentsReached: 0,
+        studentsCompleted: 0,
+        studentsInProgress: 0,
+        dropFromPrevious: 2
+      }
+    ]
+  }]);
+});
+
+test('overview counts rejoin events by day without double-counting duplicate updates', () => {
+  const now = Date.parse('2026-10-16T12:00:00.000Z');
+  const day = 24 * 60 * 60 * 1000;
+  const overview = getDashboardOverview({
+    ...sampleData,
+    telegramProgress: {
+      'telegram:-100123:61': {
+        telegramUserId: 61,
+        telegramChatId: '-100123',
+        groupJoinedAt: new Date(now - day).toISOString(),
+        groupJoinTimestamps: [
+          new Date(now).toISOString(),
+          new Date(now + 60 * 60 * 1000).toISOString()
+        ],
+        groupMembershipStatus: 'member'
+      },
+      'telegram:-100123:62': {
+        telegramUserId: 62,
+        telegramChatId: '-100123',
+        groupJoinedAt: new Date(now).toISOString()
+      }
+    }
+  }, Math.floor(now / 1000), 'UTC');
+
+  assert.equal(overview.telegramJoinedToday, 2);
+  assert.equal(overview.telegramJoinedLast7Days, 3);
 });
 
 test('weekly dashboard activity counts distinct direct chats for the local calendar days', () => {

@@ -507,6 +507,50 @@ test('Telegram grades the saved Grammar lesson ID after lesson types shift array
   assert.match(sent.at(-1).text, /ما راجعت إجابتك/);
 });
 
+test('Telegram grades a queued answer against the track active when it was submitted', async t => {
+  const evaluatedLessonIds = [];
+  const { agent, lessonManager } = createFixture(t, {
+    evaluateTask: async lesson => {
+      evaluatedLessonIds.push(lesson.id);
+      return { isTaskSubmission: false };
+    }
+  });
+  const studentKey = 'telegram:-100123:44';
+  const student = agent.progress[studentKey];
+  student.currentLessonId = 'lesson_1';
+  student.currentLessonIndex = 0;
+  student.activeTelegramTrack = 'grammar';
+  student.status = 'awaiting_task';
+  const spineLesson = {
+    id: 'spine_1',
+    videoFile: 'spine_1.mp4',
+    taskMessage: 'Answer the spine question.',
+    answerKey: ['spine answer']
+  };
+  lessonManager.lessonsConfig.grade_3_secondary.standaloneLessons = [spineLesson];
+  student.telegramLessonTracks = {
+    spine: {
+      activeLessonId: spineLesson.id,
+      status: 'awaiting_task'
+    }
+  };
+
+  let releaseQueuedOperation;
+  const queuedOperation = new Promise(resolve => {
+    releaseQueuedOperation = resolve;
+  });
+  agent.studentOperations.set(studentKey, queuedOperation);
+  const handling = agent.handleUpdate(privateUpdate({ text: 'answer for grammar lesson' }));
+
+  student.activeTelegramTrack = 'spine';
+  agent.saveProgress();
+  releaseQueuedOperation();
+  await handling;
+
+  assert.deepEqual(evaluatedLessonIds, ['lesson_1']);
+  assert.equal(student.activeTelegramTrack, 'spine');
+});
+
 test('Telegram allows a track change when the active lesson moved tracks', async t => {
   const { agent, directory, lessonManager, sent } = createFixture(t);
   const lessons = lessonManager.lessonsConfig.grade_3_secondary;
@@ -1410,7 +1454,10 @@ test('Telegram welcomes new group members with a tagged private-chat setup instr
   assert.equal(sent[0].chatId, '-100123');
   assert.equal(sent[0].replyToMessageId, 91);
   assert.match(sent[0].text, /أهلاً Maha Ahmed/);
-  assert.match(sent[0].text, /المحادثة الخاصة مع @eSchoolsdBot واستخدم زر Start/);
+  assert.match(sent[0].text, /أمشي للخاص مع @eSchoolsdBot ودوس على زر Start/);
+  assert.match(sent[0].text, /بعد ما تدوس على Start، اكتب \/lesson في قروب الدروس/);
+  assert.match(sent[0].text, /وبرضو ممكن تختار طوالي من الخاص/);
+  assert.match(sent[0].text, /الدروس كلها حتجيك في الخاص/);
   assert.match(sent[0].text, /\/spine/);
   assert.match(sent[0].text, /\/grammar/);
   assert.match(sent[0].text, /\/literature/);
@@ -1465,6 +1512,9 @@ test('Telegram enrolls and welcomes students added by an administrator', async t
   assert.equal(student.grade, 'grade_3_secondary');
   assert.equal(student.status, 'awaiting_content');
   assert.equal(student.groupJoinedAt, new Date(1_797_000_000 * 1000).toISOString());
+  assert.deepEqual(student.groupJoinTimestamps, [
+    new Date(1_797_000_000 * 1000).toISOString()
+  ]);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, '-100123');
   assert.match(sent[0].text, /أهلاً Sara Ali/);
@@ -1508,6 +1558,7 @@ test('Telegram records group departures and rejoins without resetting lesson pro
   assert.equal(student.groupMembershipUpdatedAt, departureAt);
   assert.equal(student.groupLeftAt, departureAt);
   assert.equal(student.groupJoinedAt, joinedAt);
+  assert.equal(student.groupJoinTimestamps, undefined);
   assert.equal(student.status, 'awaiting_task');
   assert.equal(student.currentLessonId, 'lesson_2');
   assert.equal(student.submissionsReceived, 3);
@@ -1530,6 +1581,9 @@ test('Telegram records group departures and rejoins without resetting lesson pro
     new Date(rejoinedAtSeconds * 1000).toISOString());
   assert.equal(student.groupLeftAt, undefined);
   assert.equal(student.groupJoinedAt, joinedAt);
+  assert.deepEqual(student.groupJoinTimestamps, [
+    new Date(rejoinedAtSeconds * 1000).toISOString()
+  ]);
   assert.equal(student.status, 'awaiting_task');
   assert.equal(student.currentLessonId, 'lesson_2');
 
@@ -2790,7 +2844,7 @@ test('Telegram replies to group payment questions with private-chat startup inst
 
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, '-100123');
-  assert.match(sent[0].text, /المحادثة الخاصة مع @eSchoolsdBot واستخدم زر Start/);
+  assert.match(sent[0].text, /أمشي للخاص مع @eSchoolsdBot ودوس على زر Start/);
   assert.doesNotMatch(sent[0].text, /17 ألف جنيه سوداني|رقم الحساب/);
 });
 

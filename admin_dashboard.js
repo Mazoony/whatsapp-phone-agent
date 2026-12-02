@@ -197,6 +197,7 @@ const DASHBOARD_DATA_SOURCE_FILES = [
   CONTACT_GENDER_OVERRIDES_FILE
 ];
 const AGENT_HEARTBEAT_MAX_AGE_MS = 30_000;
+const TELEGRAM_ACCOUNT_WORKER_HEARTBEAT_MAX_AGE_MS = 30_000;
 const TELEGRAM_GROUP_ROSTER_MAX_AGE_MS = 120_000;
 const TELEGRAM_PRESENCE_MAX_AGE_MS = 120_000;
 const DEFAULT_PAGE_SIZE = 30;
@@ -516,7 +517,16 @@ function getTelegramLessonCompletionTotals(progress, now) {
   }, { total: 0, last7Days: 0 });
 }
 
-function getTelegramClassStatistics(progress, lessons, groupGrades, now, timeZone, trendEndDate) {
+function getTelegramClassStatistics(
+  progress,
+  lessons,
+  groupGrades,
+  now,
+  timeZone,
+  trendEndDate,
+  groupRoster = [],
+  rosterGroupId = null
+) {
   const classes = new Map();
   for (const [chatId, grade] of groupGrades) {
     const classStats = classes.get(grade) || { grade, groupIds: new Set(), students: new Map() };
@@ -548,6 +558,10 @@ function getTelegramClassStatistics(progress, lessons, groupGrades, now, timeZon
   }
 
   const today = calendarDateKey(now, timeZone);
+  const rosterGrade = rosterGroupId
+    ? groupGrades.get(String(rosterGroupId))
+    : null;
+  const includeCurrentRoster = (trendEndDate || today) === today;
   const recentDates = new Set(getRecentCalendarDates(now, 7, timeZone));
   const dates = getCalendarDatesEndingAt(
     trendEndDate || calendarDateKey(now, timeZone),
@@ -558,17 +572,22 @@ function getTelegramClassStatistics(progress, lessons, groupGrades, now, timeZon
       const studentRecords = [...students.values()];
       const joinsByDate = new Map();
       const activeByDate = new Map();
-      let joinedToday = 0;
-      let joinedLast7Days = 0;
       let activeLearnersLast7Days = 0;
+      const classProgress = Object.fromEntries([...students].map(([userId, student]) =>
+        [userId, student]));
+      for (const { joinedAt } of getTelegramUniqueJoinRecords(
+        classProgress,
+        includeCurrentRoster && grade === rosterGrade ? groupRoster : [],
+        now,
+        timeZone
+      )) {
+        const date = calendarDateKey(joinedAt, timeZone);
+        joinsByDate.set(date, (joinsByDate.get(date) || 0) + 1);
+      }
+      const joinedToday = joinsByDate.get(today) || 0;
+      const joinedLast7Days = [...recentDates]
+        .reduce((total, date) => total + (joinsByDate.get(date) || 0), 0);
       for (const student of studentRecords) {
-        const joinedAt = Date.parse(student.groupJoinedAt || '');
-        if (Number.isFinite(joinedAt) && joinedAt <= now) {
-          const date = calendarDateKey(joinedAt, timeZone);
-          joinsByDate.set(date, (joinsByDate.get(date) || 0) + 1);
-          if (date === today) joinedToday += 1;
-          if (recentDates.has(date)) joinedLast7Days += 1;
-        }
         const activityDates = new Set(telegramActivityTimestamps(student)
           .filter(timestamp => timestamp <= now)
           .map(timestamp => calendarDateKey(timestamp, timeZone)));
@@ -635,25 +654,35 @@ function getTelegramUniqueStudentRecords(progress) {
   }));
 }
 
-function getTelegramUniqueJoinRecords(progress, groupRoster = [], now) {
-  const joinedAtByUser = new Map();
+function getTelegramUniqueJoinRecords(progress, groupRoster = [], now, timeZone = 'UTC') {
+  const joinedAtByUserAndDate = new Map();
   const addJoin = (userId, joinedAtValue) => {
     const joinedAt = Date.parse(joinedAtValue || '');
     if (!userId || !Number.isFinite(joinedAt) || joinedAt > now) return;
-    joinedAtByUser.set(String(userId), joinedAt);
+    const key = `${String(userId)}\u0000${calendarDateKey(joinedAt, timeZone)}`;
+    if (!joinedAtByUserAndDate.has(key)) {
+      joinedAtByUserAndDate.set(key, { userId: String(userId), joinedAt });
+    }
   };
   for (const { userId, student } of getTelegramUniqueStudentRecords(progress)) {
     addJoin(userId, student.groupJoinedAt);
+    if (Array.isArray(student.groupJoinTimestamps)) {
+      for (const timestamp of student.groupJoinTimestamps) addJoin(userId, timestamp);
+    }
+    if (student.groupMembershipStatus === 'member' &&
+        student.groupMembershipUpdatedAt !== student.groupJoinedAt) {
+      addJoin(userId, student.groupMembershipUpdatedAt);
+    }
   }
   for (const member of groupRoster) {
     addJoin(member?.userId, member?.joinedAt);
   }
-  return [...joinedAtByUser].map(([userId, joinedAt]) => ({ userId, joinedAt }));
+  return [...joinedAtByUserAndDate.values()];
 }
 
 function getTelegramUniqueJoinCountsByDate(progress, timeZone, now, groupRoster = []) {
   const joinsByDate = new Map();
-  for (const { joinedAt } of getTelegramUniqueJoinRecords(progress, groupRoster, now)) {
+  for (const { joinedAt } of getTelegramUniqueJoinRecords(progress, groupRoster, now, timeZone)) {
     const date = calendarDateKey(joinedAt, timeZone);
     joinsByDate.set(date, (joinsByDate.get(date) || 0) + 1);
   }
@@ -709,12 +738,22 @@ function getTelegramReportPeriod(uniqueStudents, timeZone, now, dates, groupRost
     (total, day) => total + day.activeLearners,
     0
   );
+  const uniqueJoinRecords = getTelegramUniqueJoinRecords(
+    telegramProgress,
+    groupRoster,
+    now,
+    timeZone
+  ).map(({ joinedAt }) => ({ joinedAt: new Date(joinedAt).toISOString() }));
   const joinWeekdayHours = getTelegramJoinPeaksByWeekday(
-    getTelegramUniqueJoinRecords(telegramProgress, groupRoster, now)
-      .map(({ joinedAt }) => ({ joinedAt: new Date(joinedAt).toISOString() })),
+    uniqueJoinRecords,
     timeZone,
     dates[0],
     dates.at(-1)
+  );
+  const dailyJoinHours = getTelegramJoinHoursByDate(
+    uniqueJoinRecords,
+    timeZone,
+    dates
   );
   return {
     startDate: dates[0],
@@ -730,6 +769,7 @@ function getTelegramReportPeriod(uniqueStudents, timeZone, now, dates, groupRost
       0
     ),
     joinWeekdayHours,
+    dailyJoinHours,
     dailyStats
   };
 }
@@ -770,6 +810,81 @@ function addLessonCompletionStats(gradeCurriculum, studentsProgress) {
       lessons: collection.lessons.map(addStats)
     }))
   };
+}
+
+function getLessonParticipationByGrade(lessonsConfig, studentsProgress) {
+  return Object.entries(lessonsConfig || {}).flatMap(([gradeKey, curriculum]) => {
+    const seenLessonIds = new Set();
+    const lessons = (Array.isArray(curriculum?.lessons) ? curriculum.lessons : [])
+      .filter(lesson => {
+        if (typeof lesson?.id !== 'string' || !lesson.id.trim() ||
+            seenLessonIds.has(lesson.id)) return false;
+        seenLessonIds.add(lesson.id);
+        return true;
+      });
+    if (!lessons.length) return [];
+
+    const stats = lessons.map(() => ({
+      reached: new Set(),
+      completed: new Set(),
+      inProgress: new Set()
+    }));
+    for (const [studentKey, student] of Object.entries(studentsProgress || {})) {
+      if (!student || typeof student !== 'object' || student.grade !== gradeKey) continue;
+      const userId = String(student.telegramUserId || studentKey.split(':').at(-1));
+      const receivedLessonIds = new Set(
+        (Array.isArray(student.lessonHistory) ? student.lessonHistory : [])
+          .filter(lessonId => typeof lessonId === 'string')
+      );
+      const completedLessonIds = new Set(
+        (Array.isArray(student.completedLessonIds) ? student.completedLessonIds : [])
+          .filter(lessonId => typeof lessonId === 'string')
+      );
+      const completionCounts = student.lessonCompletionCounts &&
+        typeof student.lessonCompletionCounts === 'object' &&
+        !Array.isArray(student.lessonCompletionCounts)
+        ? student.lessonCompletionCounts
+        : {};
+      for (const [index, lesson] of lessons.entries()) {
+        const completionCount = completionCounts[lesson.id];
+        const completed = completedLessonIds.has(lesson.id) ||
+          (Number.isSafeInteger(completionCount) && completionCount > 0);
+        const reached = completed ||
+          receivedLessonIds.has(lesson.id) ||
+          student.currentLessonId === lesson.id ||
+          (Number.isSafeInteger(student.currentLessonIndex) &&
+            student.currentLessonIndex >= index);
+        if (reached) stats[index].reached.add(userId);
+        if (completed) stats[index].completed.add(userId);
+        if (student.currentLessonId === lesson.id &&
+            ['awaiting_task', 'awaiting_reattempt'].includes(student.status)) {
+          stats[index].inProgress.add(userId);
+        }
+      }
+    }
+
+    let previousReached = null;
+    return [{
+      gradeKey,
+      gradeName: curriculum.name || gradeKey,
+      lessons: lessons.map((lesson, index) => {
+        const lessonStats = stats[index];
+        const studentsReached = lessonStats.reached.size;
+        const dropFromPrevious = previousReached === null
+          ? null
+          : previousReached - studentsReached;
+        previousReached = studentsReached;
+        return {
+          id: lesson.id,
+          title: lesson.title || lesson.id,
+          studentsReached,
+          studentsCompleted: lessonStats.completed.size,
+          studentsInProgress: lessonStats.inProgress.size,
+          dropFromPrevious
+        };
+      })
+    }];
+  });
 }
 
 function writeJsonFile(filePath, value) {
@@ -1301,6 +1416,29 @@ function getTelegramJoinPeaksByWeekday(
   });
 }
 
+function getTelegramJoinHoursByDate(telegramStudents, timeZone, dates) {
+  const hoursByDate = new Map(dates.map(date => [date, Array(24).fill(0)]));
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    hourCycle: 'h23'
+  });
+  for (const student of telegramStudents) {
+    const joinedAt = Date.parse(student.joinedAt || '');
+    if (!Number.isFinite(joinedAt)) continue;
+    const hours = hoursByDate.get(calendarDateKey(joinedAt, timeZone));
+    if (!hours) continue;
+    const hour = Number(
+      formatter.formatToParts(new Date(joinedAt))
+        .find(part => part.type === 'hour')?.value
+    );
+    if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+      hours[hour] += 1;
+    }
+  }
+  return dates.map(date => ({ date, hours: hoursByDate.get(date) }));
+}
+
 export function listDashboardStudentProgress(
   data,
   now = Date.now(),
@@ -1667,6 +1805,10 @@ export function listDashboardStudentProgress(
       activeStudentsLast7Days: new Set(engagementTrend.slice(-7)
         .flatMap(day => [...(engagementByDate.get(day.date)?.activePhones || [])])).size,
       engagementTrend,
+      lessonParticipationByGrade: getLessonParticipationByGrade(
+        data.lessons,
+        data.telegramProgress
+      ),
       telegramEnrollment: {
         totalStudents: telegramStudents.length,
         groupRosterIsFresh: data.telegramGroupRosterIsFresh === true,
@@ -1683,7 +1825,8 @@ export function listDashboardStudentProgress(
           getTelegramUniqueJoinRecords(
             data.telegramProgress || {},
             enrollmentRoster,
-            nowTimestamp
+            nowTimestamp,
+            timeZone
           ).map(({ joinedAt }) => ({ joinedAt: new Date(joinedAt).toISOString() })),
           timeZone
         )
@@ -3751,7 +3894,10 @@ export function createAdminDashboardServer({
             lessons,
             telegramGroupGrades,
             now,
-            timeZone
+            timeZone,
+            null,
+            groupRoster,
+            telegramGroupId
           );
           const sumClassStatistics = key => telegramClasses.reduce((total, classStats) =>
             total + classStats[key], 0);
@@ -4183,7 +4329,9 @@ export function createAdminDashboardServer({
           telegramGroupGrades,
           now,
           timeZone,
-          requestedEndDate
+          requestedEndDate,
+          groupRoster,
+          telegramGroupId
         );
         const sumClassStatistics = key => telegramClasses.reduce((total, classStats) =>
           total + classStats[key], 0);
@@ -4443,6 +4591,17 @@ export function createAdminDashboardServer({
         if (!state || typeof state !== 'object' || Array.isArray(state)) {
           throw new Error('Invalid Telegram account broadcast state.');
         }
+        const heartbeatAt = Date.parse(state.worker?.lastHeartbeatAt || '');
+        const workerIsFresh = state.worker?.connected === true &&
+          Number.isFinite(heartbeatAt) &&
+          Date.now() >= heartbeatAt &&
+          Date.now() - heartbeatAt <= TELEGRAM_ACCOUNT_WORKER_HEARTBEAT_MAX_AGE_MS;
+        if (!workerIsFresh) {
+          sendJson(res, 503, {
+            error: 'The Telegram account sender is offline or its heartbeat is stale. Start it on the phone and sync its state before refreshing the roster.'
+          });
+          return;
+        }
         const requestedAt = new Date().toISOString();
         writeJsonFile(telegramUserBroadcastFiles.state, {
           ...state,
@@ -4520,7 +4679,10 @@ export function createAdminDashboardServer({
           lessons,
           telegramGroupGrades,
           now,
-          timeZone
+          timeZone,
+          null,
+          groupRoster,
+          telegramGroupId
         );
         const genderOverrides = telegramStudentGenders.list();
         const knownNameGenders = buildTelegramConfirmedNameGenderLookup(
@@ -4690,28 +4852,39 @@ export function createAdminDashboardServer({
               activeByDate.set(date, (activeByDate.get(date) || 0) + 1);
             }
           }
+          const groupRoster = getFreshTelegramGroupRoster(telegramAccountState, now);
           const joinsByDate = getTelegramUniqueJoinCountsByDate(
             telegramProgress,
             timeZone,
             now,
-            getFreshTelegramGroupRoster(telegramAccountState, now)
+            groupRoster
           );
           const dailyStats = getCalendarDatesEndingAt(requestedEndDate, requestedDays).map(date => ({
             date,
             joins: joinsByDate.get(date) || 0,
             activeLearners: activeByDate.get(date) || 0
           }));
+          const uniqueJoinRecords = getTelegramUniqueJoinRecords(
+            telegramProgress,
+            groupRoster,
+            now,
+            timeZone
+          ).map(({ joinedAt }) => ({ joinedAt: new Date(joinedAt).toISOString() }));
           const joinWeekdayHours = getTelegramJoinPeaksByWeekday(
-            uniqueTelegramRecords.map(({ student }) => ({
-              joinedAt: student.groupJoinedAt
-            })),
+            uniqueJoinRecords,
             timeZone,
             dailyStats[0].date,
             requestedEndDate
           );
+          const dailyJoinHours = getTelegramJoinHoursByDate(
+            uniqueJoinRecords,
+            timeZone,
+            dailyStats.map(day => day.date)
+          );
           const joinsLast7Days = getRecentCalendarDates(now, 7, timeZone)
             .reduce((total, date) => total + (joinsByDate.get(date) || 0), 0);
           sendJson(res, 200, {
+            generatedAt: new Date(now).toISOString(),
             totalGroupMembers: memberCount.count,
             memberCountUpdatedAt: memberCount.updatedAt,
             memberCountStatus: memberCount.count === null
@@ -4736,7 +4909,8 @@ export function createAdminDashboardServer({
             periodEnd: requestedEndDate,
             groupMemberHistory,
             dailyStats,
-            joinWeekdayHours
+            joinWeekdayHours,
+            dailyJoinHours
           });
         }).catch(error => {
           console.error('[Admin Dashboard] Could not load Telegram statistics:', error.message);
@@ -7772,7 +7946,13 @@ export function createAdminDashboardServer({
             `overview:${timeZone}:${endDate || today}:${telegramAccountState.groupRosterSyncedAt || ''}:${Math.floor(now / 60_000)}`,
             () => getDashboardOverview(overviewData, now, timeZone, endDate)
           );
-          sendJson(res, 200, overview);
+          sendJson(res, 200, {
+            ...overview,
+            telegramGroupRosterIsFresh: overviewData.telegramGroupRosterIsFresh,
+            telegramGroupRosterSyncedAt: Number.isFinite(rosterSyncedAt)
+              ? new Date(rosterSyncedAt).toISOString()
+              : null
+          });
         } catch (error) {
           sendJson(res, 400, { error: error.message });
         }

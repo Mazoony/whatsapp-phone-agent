@@ -769,6 +769,10 @@
     .telegram-report-note { margin-top: 8px !important; font-size: 11px !important; }
     .telegram-report-hourly { margin: 13px 0; }
     .telegram-report-hourly h3 { margin: 0 0 6px; font-size: 13px; }
+    .telegram-report-hourly-range { margin: 0 0 8px !important; color: var(--muted) !important; font-size: 11px !important; }
+    .telegram-report-hourly-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 8px; }
+    .telegram-report-hourly-controls label { display: grid; gap: 3px; color: var(--muted); font-size: 11px; }
+    .telegram-report-hourly-controls input, .telegram-report-hourly-controls button { min-height: 32px; }
     .telegram-report-hourly .telegram-report-table-wrap { max-height: 300px; }
     .telegram-report-hourly table { min-width: 950px; font-size: 10px; }
     .telegram-report-hourly th, .telegram-report-hourly td { padding: 5px 6px; text-align: center; }
@@ -1108,6 +1112,25 @@
     .lesson-follow-through strong { color: var(--ink); }
     .roster-insights { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(240px, .8fr); gap: 13px; margin-top: 14px; }
     .roster-insight-panel { min-width: 0; padding: 15px 17px; }
+    .lesson-participation-controls { display: flex; justify-content: flex-end; margin: 8px 0; }
+    .lesson-participation-controls label { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+    .lesson-participation-controls select { max-width: 260px; }
+    .lesson-participation-list { display: grid; gap: 10px; margin-top: 12px; }
+    .lesson-participation-row { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(100px, 1.2fr) minmax(150px, 1fr); align-items: center; gap: 10px; }
+    .lesson-participation-title { overflow-wrap: anywhere; color: var(--ink); font-size: 11px; font-weight: 700; }
+    .lesson-participation-track { position: relative; height: 10px; overflow: hidden; border-radius: 99px; background: var(--line); }
+    .lesson-participation-bar { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
+    .lesson-participation-bar.reached { background: #8ab59b; }
+    .lesson-participation-bar.completed { background: var(--green); }
+    .lesson-participation-counts { color: var(--muted); font-size: 10px; }
+    .lesson-participation-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; color: var(--muted); font-size: 10px; }
+    .lesson-participation-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .lesson-participation-legend i { width: 10px; height: 8px; border-radius: 2px; background: #8ab59b; }
+    .lesson-participation-legend i.completed { background: var(--green); }
+    @media (max-width: 700px) {
+      .lesson-participation-row { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+      .lesson-participation-controls { justify-content: flex-start; margin: 4px 0; }
+    }
     #section-progress > .roster-insights + .telegram-enrollment-panel { margin-top: 14px; }
     .roster-insight-panel h3 { margin: 0; font-size: 12px; }
     .score-distribution-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 13px; }
@@ -2418,11 +2441,19 @@
             <ul><li>Suggestions will appear when the report loads.</li></ul>
           </div>
           <div class="telegram-report-hourly">
-            <h3>Join hours by weekday · current period</h3>
+            <h3 id="telegram-report-hourly-current-title">Join hours by weekday · current period</h3>
+            <p class="telegram-report-hourly-range" id="telegram-report-hourly-current-range"></p>
+            <div class="telegram-report-hourly-controls">
+              <label for="telegram-report-hourly-date">Inspect one date
+                <input id="telegram-report-hourly-date" type="date">
+              </label>
+              <button id="telegram-report-hourly-aggregate" type="button" hidden>Show weekday aggregate</button>
+            </div>
             <div class="telegram-report-table-wrap" id="telegram-report-joins-current" aria-live="polite">Loading weekday and hour breakdown…</div>
           </div>
           <div class="telegram-report-hourly">
             <h3>Join hours by weekday · previous period</h3>
+            <p class="telegram-report-hourly-range" id="telegram-report-hourly-previous-range"></p>
             <div class="telegram-report-table-wrap" id="telegram-report-joins-previous" aria-live="polite">Loading weekday and hour breakdown…</div>
           </div>
           <h3>Daily breakdown</h3>
@@ -2432,7 +2463,7 @@
               <tbody id="telegram-report-daily-rows"><tr><td colspan="5">Loading report data…</td></tr></tbody>
             </table>
           </div>
-          <p class="telegram-report-note">Periods are rolling local calendar windows (1, 7, 30, or 365 days) using the dashboard timezone. Join-hour rows use that timezone and compare the selected period with the previous period. Lesson completions are based on saved completion timestamps; older totals without timestamps are not included. Blank membership dates mean no snapshot was recorded.</p>
+          <p class="telegram-report-note">Periods are rolling local calendar windows (1, 7, 30, or 365 days) using the dashboard timezone. Join-hour rows use that timezone; select a date to inspect its exact hourly joins or return to the weekday aggregate. Lesson completions are based on saved completion timestamps; older totals without timestamps are not included. Blank membership dates mean no snapshot was recorded.</p>
         </article>
         <article class="panel agent-log-panel">
           <h3>Telegram agent terminal log</h3>
@@ -3005,6 +3036,26 @@
             <div class="roster-follow-up-list" id="progress-follow-up-list-page" aria-live="polite"></div>
           </article>
         </div>
+        <article class="panel roster-insight-panel" aria-labelledby="lesson-participation-title">
+          <div class="section-heading" style="margin:0">
+            <div>
+              <h3 id="lesson-participation-title">Lesson participation</h3>
+              <p>Unique Telegram learners reached or completed each sequential lesson. Reached also includes saved progress past that lesson.</p>
+            </div>
+            <div class="lesson-participation-controls">
+              <label for="lesson-participation-grade">Grade
+                <select id="lesson-participation-grade"><option value="">Loading…</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="lesson-participation-chart" id="lesson-participation-chart" aria-live="polite">
+            <p class="student-insight-empty">Loading lesson participation…</p>
+          </div>
+          <div class="lesson-participation-legend" aria-label="Lesson participation chart legend">
+            <span><i></i>Reached (delivered or progressed past)</span>
+            <span><i class="completed"></i>Completed</span>
+          </div>
+        </article>
         <article class="panel recent-student-answers" aria-labelledby="recent-student-answers-title">
           <div class="recent-student-answers-heading">
             <h3 id="recent-student-answers-title">Latest student responses</h3>
@@ -3795,6 +3846,10 @@
     const REPORT_TIME_ZONE = 'Africa/Mogadishu';
     const SIDEBAR_UPDATE_READ_STORAGE_KEY = 'eshool-dashboard-sidebar-updates-read:v1';
     const dashboardApiRequests = new Map();
+    const telegramStatsDailyWindowCache = new Map();
+    const telegramStatsPrefetchedWindows = new Set();
+    let telegramStatsLatestSummary = null;
+    let telegramStatsWindowCacheGeneration = 0;
     let dashboardCacheGeneration = 0;
     let sidebarUpdateReadState = null;
     let sidebarUpdateBaselinePending = { progress: false, payments: false };
@@ -4226,8 +4281,16 @@
         .test(url.pathname);
     }
 
+    function clearTelegramStatsWindowCache() {
+      telegramStatsWindowCacheGeneration += 1;
+      telegramStatsDailyWindowCache.clear();
+      telegramStatsPrefetchedWindows.clear();
+      telegramStatsLatestSummary = null;
+    }
+
     function clearDashboardApiCache() {
       dashboardCacheGeneration += 1;
+      clearTelegramStatsWindowCache();
       try {
         for (const key of Array.from({ length: sessionStorage.length }, (_, index) =>
           sessionStorage.key(index))) {
@@ -4240,6 +4303,7 @@
 
     function invalidateDashboardApiCache() {
       dashboardCacheGeneration += 1;
+      clearTelegramStatsWindowCache();
       try {
         for (const key of Array.from({ length: sessionStorage.length }, (_, index) =>
           sessionStorage.key(index))) {
@@ -6432,6 +6496,159 @@
       renderTelegramStatsChart(stats, timeZone);
     }
 
+    function getTelegramStatsRequestPath(timeZone, endDate, days) {
+      return `/api/admin/telegram-stats?${new URLSearchParams({
+        timeZone,
+        endDate,
+        days: String(days)
+      })}`;
+    }
+
+    function rememberTelegramStatsWindow(stats, currentEndDate, periodDays) {
+      const generatedAt = Date.parse(stats.generatedAt || '');
+      if (!Number.isFinite(generatedAt) ||
+          !Array.isArray(stats.dailyStats) ||
+          !Array.isArray(stats.dailyJoinHours)) return;
+      const hourlyDataByDate = new Map(stats.dailyJoinHours.map(day => [day.date, day]));
+      for (const day of stats.dailyStats) {
+        const hourlyData = hourlyDataByDate.get(day.date);
+        if (!hourlyData || !Array.isArray(hourlyData.hours)) continue;
+        const cached = telegramStatsDailyWindowCache.get(day.date);
+        if (!cached || generatedAt >= cached.generatedAt) {
+          telegramStatsDailyWindowCache.set(day.date, {
+            dailyStats: day,
+            dailyJoinHours: hourlyData,
+            generatedAt
+          });
+        }
+      }
+
+      const earliestDate = shiftDateKey(currentEndDate, 1 - periodDays * 2);
+      const latestDate = shiftDateKey(currentEndDate, periodDays);
+      for (const date of telegramStatsDailyWindowCache.keys()) {
+        if (date < earliestDate || date > latestDate) {
+          telegramStatsDailyWindowCache.delete(date);
+        }
+      }
+    }
+
+    function buildCachedTelegramStatsWindow(endDate, periodDays, timeZone) {
+      if (!telegramStatsLatestSummary) return null;
+      const now = Date.now();
+      const summaryGeneratedAt = Date.parse(
+        telegramStatsLatestSummary.generatedAt || ''
+      );
+      if (!Number.isFinite(summaryGeneratedAt) ||
+          now < summaryGeneratedAt ||
+          now - summaryGeneratedAt > DASHBOARD_CACHE_TTL_MS) return null;
+      const startDate = shiftDateKey(endDate, 1 - periodDays);
+      const dailyStats = [];
+      const dailyJoinHours = [];
+      for (let offset = 0; offset < periodDays; offset += 1) {
+        const date = shiftDateKey(startDate, offset);
+        const cached = telegramStatsDailyWindowCache.get(date);
+        if (!cached || now < cached.generatedAt ||
+            now - cached.generatedAt > DASHBOARD_CACHE_TTL_MS ||
+            cached.dailyJoinHours.hours.length !== 24) {
+          return null;
+        }
+        dailyStats.push(cached.dailyStats);
+        dailyJoinHours.push(cached.dailyJoinHours);
+      }
+
+      const weekdayNames = [
+        'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
+      ];
+      const weekdayFormatter = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        weekday: 'long'
+      });
+      const hoursByWeekday = new Map(weekdayNames.map(day => [
+        day,
+        Array(24).fill(0)
+      ]));
+      for (const day of dailyJoinHours) {
+        const weekday = weekdayFormatter.format(new Date(`${day.date}T12:00:00Z`));
+        const weekdayHours = hoursByWeekday.get(weekday);
+        if (!weekdayHours) continue;
+        day.hours.forEach((count, hour) => {
+          weekdayHours[hour] += Number.isSafeInteger(count) ? count : 0;
+        });
+      }
+      const joinWeekdayHours = weekdayNames.map(day => {
+        const hours = hoursByWeekday.get(day);
+        let peakHour = null;
+        let peakJoins = 0;
+        hours.forEach((count, hour) => {
+          if (count > peakJoins) {
+            peakHour = hour;
+            peakJoins = count;
+          }
+        });
+        return {
+          day,
+          peakHour,
+          peakHourLabel: peakHour == null ? null : `${String(peakHour).padStart(2, '0')}:00`,
+          peakJoins,
+          hours
+        };
+      });
+      return {
+        ...telegramStatsLatestSummary,
+        periodStart: startDate,
+        periodEnd: endDate,
+        dailyStats,
+        dailyJoinHours,
+        joinWeekdayHours
+      };
+    }
+
+    async function prefetchAdjacentTelegramStatsWindows(
+      endDate,
+      periodDays,
+      timeZone,
+      today,
+      cacheGeneration
+    ) {
+      for (const offset of [-periodDays, periodDays]) {
+        if (cacheGeneration !== telegramStatsWindowCacheGeneration ||
+            endDate !== telegramStatsWindowEndDate ||
+            periodDays !== telegramStatsPeriodDays) return;
+        const adjacentEndDate = shiftDateKey(endDate, offset);
+        if (adjacentEndDate > today ||
+            buildCachedTelegramStatsWindow(adjacentEndDate, periodDays, timeZone)) continue;
+        const path = getTelegramStatsRequestPath(
+          timeZone,
+          adjacentEndDate,
+          periodDays
+        );
+        if (telegramStatsPrefetchedWindows.has(path)) continue;
+        telegramStatsPrefetchedWindows.add(path);
+        if (telegramStatsPrefetchedWindows.size > DASHBOARD_CACHE_MAX_ENTRIES) {
+          telegramStatsPrefetchedWindows.delete(
+            telegramStatsPrefetchedWindows.values().next().value
+          );
+        }
+        try {
+          let stats = await api(path);
+          if (!stats.generatedAt || !Array.isArray(stats.dailyJoinHours)) {
+            stats = await api(path, { forceDashboardRefresh: true });
+          }
+          if (cacheGeneration === telegramStatsWindowCacheGeneration &&
+              endDate === telegramStatsWindowEndDate &&
+              periodDays === telegramStatsPeriodDays) {
+            rememberTelegramStatsWindow(stats, endDate, periodDays);
+          }
+        } catch (error) {
+          telegramStatsPrefetchedWindows.delete(path);
+          console.warn(
+            `[Telegram Timeline] Could not prefetch the ${periodDays}-day window ending ${adjacentEndDate}:`,
+            error.message
+          );
+        }
+      }
+    }
+
     function renderTelegramMemberHistory(history, periodEnd, periodDays) {
       const periodStart = shiftDateKey(periodEnd, 1 - periodDays);
       const chart = $('#telegram-members-history-chart');
@@ -6587,6 +6804,7 @@
     let telegramStatsPeriodDays = 30;
     let telegramReportPeriod = 'weekly';
     let currentTelegramReport = null;
+    let telegramReportHourlyDate = '';
     let currentTelegramReportSuggestions = [];
     let telegramReportRequestId = 0;
 
@@ -6817,20 +7035,43 @@
       if (telegramStatsWindowEndDate > today) telegramStatsWindowEndDate = today;
       const requestedEndDate = telegramStatsWindowEndDate;
       const requestedPeriodDays = telegramStatsPeriodDays;
-      const statsPath = `/api/admin/telegram-stats?${new URLSearchParams({
+      const cacheGeneration = telegramStatsWindowCacheGeneration;
+      const statsPath = getTelegramStatsRequestPath(
         timeZone,
-        endDate: requestedEndDate,
-        days: String(requestedPeriodDays)
-      })}`;
-      const stats = await api(statsPath, {
-        onCacheRefresh: () => {
-          if (requestedEndDate !== telegramStatsWindowEndDate ||
-              requestedPeriodDays !== telegramStatsPeriodDays ||
-              !document.querySelector('#section-overview').classList.contains('active')) return;
-          return loadTelegramStats().catch(error =>
-            showError(`Could not refresh Telegram statistics: ${error.message}`));
+        requestedEndDate,
+        requestedPeriodDays
+      );
+      const onCacheRefresh = () => {
+        if (requestedEndDate !== telegramStatsWindowEndDate ||
+            requestedPeriodDays !== telegramStatsPeriodDays ||
+            !document.querySelector('#section-overview').classList.contains('active')) return;
+        return loadTelegramStats().catch(error =>
+          showError(`Could not refresh Telegram statistics: ${error.message}`));
+      };
+      let stats = buildCachedTelegramStatsWindow(
+        requestedEndDate,
+        requestedPeriodDays,
+        timeZone
+      );
+      if (!stats) {
+        stats = await api(statsPath, { onCacheRefresh });
+        if (!stats.generatedAt || !Array.isArray(stats.dailyJoinHours)) {
+          stats = await api(statsPath, {
+            forceDashboardRefresh: true,
+            onCacheRefresh
+          });
         }
-      });
+        if (requestedEndDate !== telegramStatsWindowEndDate ||
+            requestedPeriodDays !== telegramStatsPeriodDays) return;
+        if (cacheGeneration === telegramStatsWindowCacheGeneration) {
+          telegramStatsLatestSummary = stats;
+          rememberTelegramStatsWindow(
+            stats,
+            requestedEndDate,
+            requestedPeriodDays
+          );
+        }
+      }
       if (requestedEndDate !== telegramStatsWindowEndDate ||
           requestedPeriodDays !== telegramStatsPeriodDays) return;
       setDashboardStat(
@@ -6884,6 +7125,22 @@
         );
       });
       $('#telegram-stats-next').disabled = stats.periodEnd >= today;
+      const prefetchGeneration = telegramStatsWindowCacheGeneration;
+      setTimeout(() => {
+        if (requestedEndDate !== telegramStatsWindowEndDate ||
+            requestedPeriodDays !== telegramStatsPeriodDays ||
+            prefetchGeneration !== telegramStatsWindowCacheGeneration ||
+            !document.querySelector('#section-overview').classList.contains('active')) return;
+        prefetchAdjacentTelegramStatsWindows(
+          requestedEndDate,
+          requestedPeriodDays,
+          timeZone,
+          today,
+          prefetchGeneration
+        ).catch(error => {
+          console.warn('[Telegram Timeline] Could not prefetch adjacent date windows:', error.message);
+        });
+      }, 0);
     }
 
     function formatReportChange(current, previous) {
@@ -6897,34 +7154,74 @@
       return `${direction}${absolute} (${percentage > 0 ? '+' : ''}${percentage}%)`;
     }
 
-    function renderTelegramJoinHours(container, weekdayHours) {
+    function renderTelegramJoinHours(container, weekdayHours, dailyJoinHours = [], selectedDate = '') {
       if (!Array.isArray(weekdayHours) || weekdayHours.length !== 7) {
         container.textContent = 'Join-hour data is unavailable.';
         return;
       }
+      let rows = weekdayHours.map(day => ({ label: day.day, hours: day.hours }));
+      if (selectedDate) {
+        const selectedDay = dailyJoinHours.find(day => day.date === selectedDate);
+        if (!selectedDay || !Array.isArray(selectedDay.hours)) {
+          container.textContent = `Join-hour data is unavailable for ${formatDateKey(selectedDate)}.`;
+          return;
+        }
+        rows = [{ label: formatDateKey(selectedDate), hours: selectedDay.hours }];
+      }
       const maxJoins = Math.max(
         0,
-        ...weekdayHours.flatMap(day => Array.isArray(day.hours) ? day.hours : [])
+        ...rows.flatMap(day => Array.isArray(day.hours) ? day.hours : [])
       );
       const hourHeaders = Array.from({ length: 24 }, (_, hour) =>
         `<th scope="col">${String(hour).padStart(2, '0')}</th>`).join('');
-      const rows = weekdayHours.map(day => {
+      const tableRows = rows.map(day => {
         const hours = Array.isArray(day.hours) ? day.hours : [];
         const cells = Array.from({ length: 24 }, (_, hour) => {
           const count = Number.isSafeInteger(hours[hour]) ? hours[hour] : 0;
           const intensity = count === 0 || maxJoins === 0
             ? 0
             : Math.min(4, Math.ceil(count / maxJoins * 4));
-          return `<td class="telegram-report-hour-cell join-heat-${intensity}" title="${escapeHtml(day.day)} ${String(hour).padStart(2, '0')}:00 — ${count} join${count === 1 ? '' : 's'}" aria-label="${escapeHtml(day.day)} at ${String(hour).padStart(2, '0')}:00: ${count} joins">${count || '·'}</td>`;
+          return `<td class="telegram-report-hour-cell join-heat-${intensity}" title="${escapeHtml(day.label)} ${String(hour).padStart(2, '0')}:00 — ${count} join${count === 1 ? '' : 's'}" aria-label="${escapeHtml(day.label)} at ${String(hour).padStart(2, '0')}:00: ${count} joins">${count || '·'}</td>`;
         }).join('');
-        return `<tr><th scope="row">${escapeHtml(day.day)}</th>${cells}</tr>`;
+        return `<tr><th scope="row">${escapeHtml(day.label)}</th>${cells}</tr>`;
       }).join('');
       container.innerHTML = `
         <table class="telegram-report-table">
-          <caption class="sr-only">Telegram joins by weekday and local hour</caption>
-          <thead><tr><th scope="col">Weekday · hour</th>${hourHeaders}</tr></thead>
-          <tbody>${rows}</tbody>
+          <caption class="sr-only">Telegram joins by ${selectedDate ? 'date' : 'weekday'} and local hour</caption>
+          <thead><tr><th scope="col">${selectedDate ? 'Date' : 'Weekday'} · hour</th>${hourHeaders}</tr></thead>
+          <tbody>${tableRows}</tbody>
         </table>`;
+    }
+
+    function renderTelegramReportHourly(report) {
+      const current = report.current;
+      const dateInput = $('#telegram-report-hourly-date');
+      dateInput.min = current.startDate;
+      dateInput.max = current.endDate;
+      if (telegramReportHourlyDate &&
+          (telegramReportHourlyDate < current.startDate ||
+           telegramReportHourlyDate > current.endDate)) {
+        telegramReportHourlyDate = '';
+      }
+      dateInput.value = telegramReportHourlyDate;
+      $('#telegram-report-hourly-current-title').textContent = telegramReportHourlyDate
+        ? `Join hours · ${formatDateKey(telegramReportHourlyDate)}`
+        : 'Join hours by weekday · current period';
+      $('#telegram-report-hourly-current-range').textContent =
+        `Current period: ${formatDateKey(current.startDate)} – ${formatDateKey(current.endDate)} · ${report.timeZone}`;
+      $('#telegram-report-hourly-previous-range').textContent =
+        `Previous period: ${formatDateKey(report.previous.startDate)} – ${formatDateKey(report.previous.endDate)} · ${report.timeZone}`;
+      $('#telegram-report-hourly-aggregate').hidden = !telegramReportHourlyDate;
+      renderTelegramJoinHours(
+        $('#telegram-report-joins-current'),
+        current.joinWeekdayHours,
+        current.dailyJoinHours,
+        telegramReportHourlyDate
+      );
+      renderTelegramJoinHours(
+        $('#telegram-report-joins-previous'),
+        report.previous.joinWeekdayHours
+      );
     }
 
     function renderTelegramReport(report) {
@@ -7031,14 +7328,7 @@
       $('#telegram-report-suggestions').innerHTML = `
         <h3>Suggested actions</h3>
         <ul>${suggestions.map(suggestion => `<li>${escapeHtml(suggestion)}</li>`).join('')}</ul>`;
-      renderTelegramJoinHours(
-        $('#telegram-report-joins-current'),
-        current.joinWeekdayHours
-      );
-      renderTelegramJoinHours(
-        $('#telegram-report-joins-previous'),
-        previous.joinWeekdayHours
-      );
+      renderTelegramReportHourly(report);
 
       const snapshots = new Map((report.groupMemberHistory || [])
         .map(snapshot => [snapshot.date, snapshot.members]));
@@ -7224,7 +7514,7 @@
         })}`, { onCacheRefresh: refreshOverview })
       ]);
       $('#metric-telegram-joins').textContent =
-        `Joined today ${data.telegramJoinedToday.toLocaleString()} · last 7 calendar days ${data.telegramJoinedLast7Days.toLocaleString()}`;
+        `Joined today ${data.telegramJoinedToday.toLocaleString()} · last 7 calendar days ${data.telegramJoinedLast7Days.toLocaleString()} · ${data.telegramGroupRosterIsFresh ? 'live roster current' : 'roster stale; progress records only'}`;
       setDashboardStat($('#metric-telegram-lessons-completed'), data.telegramLessonsCompleted);
       $('#metric-telegram-lessons-completed-recent').textContent =
         `Last 7 days ${data.telegramLessonCompletionsLast7Days.toLocaleString()}`;
@@ -7726,6 +8016,60 @@
         consulting: 'Consulting'
       };
       container.innerHTML = `<strong>Lesson follow-through</strong><div>${escapeHtml(lessonProgress.gradeName)} · ${escapeHtml(lessonProgress.lessonTitle || 'No current lesson')} · ${escapeHtml(labels[lessonProgress.status] || lessonProgress.status)}</div><small>Last lesson delivery: ${escapeHtml(formatDate(lessonProgress.deliveredAt))}</small>`;
+    }
+
+    function renderLessonParticipation(groups) {
+      const gradeSelect = $('#lesson-participation-grade');
+      const chart = $('#lesson-participation-chart');
+      const gradeGroups = Array.isArray(groups) ? groups : [];
+      if (!gradeGroups.length) {
+        gradeSelect.innerHTML = '<option value="">No grades</option>';
+        gradeSelect.disabled = true;
+        chart.innerHTML = '<div class="empty">No sequential curriculum lessons are configured.</div>';
+        return;
+      }
+
+      const selectedGrade = gradeSelect.value;
+      gradeSelect.innerHTML = gradeGroups.map(group =>
+        `<option value="${escapeHtml(group.gradeKey)}">${escapeHtml(group.gradeName)}</option>`
+      ).join('');
+      const selectedGroup = gradeGroups.find(group => group.gradeKey === selectedGrade) ||
+        gradeGroups.find(group => group.lessons.some(lesson => lesson.studentsReached > 0)) ||
+        gradeGroups[0];
+      gradeSelect.disabled = false;
+      gradeSelect.value = selectedGroup.gradeKey;
+      const renderSelectedGrade = () => {
+        const group = gradeGroups.find(item => item.gradeKey === gradeSelect.value);
+        if (!group?.lessons.length) {
+          chart.innerHTML = '<div class="empty">No sequential lessons are configured for this grade.</div>';
+          return;
+        }
+        const maximum = Math.max(1, ...group.lessons.map(lesson => lesson.studentsReached));
+        chart.innerHTML = `<div class="lesson-participation-list" role="list">
+          ${group.lessons.map(lesson => {
+            const reachedWidth = lesson.studentsReached / maximum * 100;
+            const completedWidth = lesson.studentsCompleted / maximum * 100;
+            const change = lesson.dropFromPrevious === null
+              ? ''
+              : lesson.dropFromPrevious > 0
+                ? ` · ${lesson.dropFromPrevious.toLocaleString()} fewer reached than previous`
+                : lesson.dropFromPrevious < 0
+                  ? ` · ${Math.abs(lesson.dropFromPrevious).toLocaleString()} more reached than previous`
+                  : '';
+            const counts = `${lesson.studentsReached.toLocaleString()} reached · ${lesson.studentsCompleted.toLocaleString()} completed · ${lesson.studentsInProgress.toLocaleString()} active${change}`;
+            return `<div class="lesson-participation-row" role="listitem">
+              <span class="lesson-participation-title">${escapeHtml(lesson.title)}</span>
+              <div class="lesson-participation-track" role="img" aria-label="${escapeHtml(`${lesson.title}: ${counts}`)}">
+                <span class="lesson-participation-bar reached" style="width:${reachedWidth}%"></span>
+                <span class="lesson-participation-bar completed" style="width:${completedWidth}%"></span>
+              </div>
+              <span class="lesson-participation-counts">${escapeHtml(counts)}</span>
+            </div>`;
+          }).join('')}
+        </div>`;
+      };
+      gradeSelect.onchange = renderSelectedGrade;
+      renderSelectedGrade();
     }
 
     function renderRosterInsights(
@@ -9676,6 +10020,7 @@
         students,
         trendEndDate
       );
+      renderLessonParticipation(insights.lessonParticipationByGrade);
       $('#progress-rows').innerHTML = students.length ? students.map(student => {
         const skipRequest = student.skipRequest;
         const isWaiting = ['queued', 'processing'].includes(skipRequest?.status);
@@ -12227,8 +12572,30 @@
           String(periodButton === button)
         );
       });
+      telegramReportHourlyDate = '';
       loadTelegramReport().catch(error =>
         showError(`Could not load the ${telegramReportPeriod} Telegram report: ${error.message}`));
+    });
+    $('#telegram-report-hourly-date').addEventListener('change', event => {
+      if (!currentTelegramReport) return;
+      const selectedDate = event.target.value;
+      if (!selectedDate) {
+        telegramReportHourlyDate = '';
+        renderTelegramReportHourly(currentTelegramReport);
+        return;
+      }
+      if (selectedDate < currentTelegramReport.current.startDate ||
+          selectedDate > currentTelegramReport.current.endDate) {
+        showError('Select a date within the current report period.');
+        return;
+      }
+      telegramReportHourlyDate = selectedDate;
+      renderTelegramReportHourly(currentTelegramReport);
+    });
+    $('#telegram-report-hourly-aggregate').addEventListener('click', () => {
+      telegramReportHourlyDate = '';
+      $('#telegram-report-hourly-date').value = '';
+      if (currentTelegramReport) renderTelegramReportHourly(currentTelegramReport);
     });
     $('#telegram-report-download').addEventListener('click', downloadTelegramReportCsv);
     $('#telegram-report-xlsx-download').addEventListener('click', downloadTelegramReportXlsx);

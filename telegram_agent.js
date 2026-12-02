@@ -295,6 +295,15 @@ function getTelegramGroupMembershipStatus(member) {
   return null;
 }
 
+function appendGroupJoinTimestamp(previous, joinedAt) {
+  const timestamps = Array.isArray(previous.groupJoinTimestamps)
+    ? previous.groupJoinTimestamps.filter(timestamp =>
+      typeof timestamp === 'string' && Number.isFinite(Date.parse(timestamp)))
+    : [];
+  if (!timestamps.includes(joinedAt)) timestamps.push(joinedAt);
+  return timestamps;
+}
+
 function isReadyLesson(lesson) {
   if (!lesson || typeof lesson.videoFile !== 'string' || !lesson.videoFile.trim()) {
     return false;
@@ -342,13 +351,13 @@ function getNewStudentInstructions(users) {
     });
   });
   const plural = mentions.length > 1;
-  text += ` 👋\n\nعشان تبدأ${plural ? 'وا' : ''} الدروس:
-١. زور${plural ? 'وا' : ''} المحادثة الخاصة مع @eSchoolsdBot واستخدم${plural ? 'وا' : ''} زر Start.
-٢. بعد تفعيل المحادثة، اكتب${plural ? 'وا' : ''} /lesson في قروب الدروس عشان توصلك${plural ? 'م' : ''} خيارات المسارات في الخاص. وتقدر${plural ? 'وا' : ''} تختاروا مباشرة في الخاص:
+  text += ` 👋\n\nعشان ${plural ? 'تبدأوا' : 'تبدأ'} الدروس:
+١. ${plural ? 'أمشوا' : 'أمشي'} للخاص مع @eSchoolsdBot و${plural ? 'دوسوا' : 'دوس'} على زر Start.
+٢. بعد ما ${plural ? 'تدوسوا' : 'تدوس'} على Start، ${plural ? 'اكتبوا' : 'اكتب'} /lesson في قروب الدروس، وحتجي${plural ? 'كم' : 'ك'} خيارات المسارات في الخاص. وبرضو ممكن ${plural ? 'تختاروا' : 'تختار'} طوالي من الخاص:
 • /spine لدروس SPINE.
 • /grammar لدروس القواعد.
 • /literature لفصول Treasure Island.
-الدروس حتوصلك${plural ? 'م' : ''} في الخاص.`;
+الدروس كلها حتجي${plural ? 'كم' : 'ك'} في الخاص.`;
   for (const command of ['/spine', '/grammar', '/literature']) {
     entities.push({
       type: 'code',
@@ -848,6 +857,7 @@ export class TelegramLessonAgent {
             ? previous.inferredGenderSource
             : nameGender.source,
           groupJoinedAt: previous.groupJoinedAt || joinedAt,
+          groupJoinTimestamps: appendGroupJoinTimestamp(previous, joinedAt),
           groupMembershipStatus: 'member',
           groupMembershipUpdatedAt: joinedAt
         };
@@ -2075,7 +2085,9 @@ export class TelegramLessonAgent {
           studentKey,
           studentName,
           messageId: message.message_id,
-          submission: text
+          submission: text,
+          expectedTrack: submittedTrack,
+          expectedLessonId: submittedLessonId
         });
       });
       return;
@@ -2118,6 +2130,7 @@ export class TelegramLessonAgent {
     if (membershipStatus === 'member') {
       if (oldMembershipStatus !== 'member') {
         student.groupJoinedAt = previous.groupJoinedAt || changedAt;
+        student.groupJoinTimestamps = appendGroupJoinTimestamp(previous, changedAt);
       }
       delete student.groupLeftAt;
     } else {
@@ -2201,7 +2214,10 @@ export class TelegramLessonAgent {
             studentKey,
             studentName: currentState.name || 'Student',
             submission: submission.text,
-            recordSubmission: false
+            recordSubmission: false,
+            expectedTrack: currentTrack,
+            expectedLessonId: submission.lessonId,
+            expectedTaskVersion: submission.taskVersion
           });
         });
       } catch (error) {
@@ -2326,7 +2342,10 @@ export class TelegramLessonAgent {
           studentName: state.name || 'Student',
           submission: savedSubmission.text,
           manualReview: true,
-          recordSubmission: false
+          recordSubmission: false,
+          expectedTrack: savedSubmission.track || 'grammar',
+          expectedLessonId: savedSubmission.lessonId,
+          expectedTaskVersion: savedSubmission.taskVersion
         });
         if (!graded) {
           state.retryQuestionNumbers = previousRetryQuestionNumbers;
@@ -2388,7 +2407,10 @@ export class TelegramLessonAgent {
           submission: savedSubmission.text,
           manualReview: true,
           teacherApprovedQuestionNumbers: questionNumbers,
-          recordSubmission: false
+          recordSubmission: false,
+          expectedTrack: request.track,
+          expectedLessonId: request.currentLessonId,
+          expectedTaskVersion: savedSubmission.taskVersion
         });
         if (!approved) {
           this.lessonSkipQueue.complete(
@@ -3151,8 +3173,8 @@ export class TelegramLessonAgent {
     }
   }
 
-  getActiveTelegramTaskContext(state) {
-    const track = state?.activeTelegramTrack || 'grammar';
+  getActiveTelegramTaskContext(state, trackOverride = null) {
+    const track = trackOverride || state?.activeTelegramTrack || 'grammar';
     const grade = state?.grade || this.defaultGrade;
     if (track === 'grammar') {
       const { lesson } = getSequentialLessonForProgress(
@@ -3180,17 +3202,36 @@ export class TelegramLessonAgent {
     submission,
     manualReview = false,
     teacherApprovedQuestionNumbers = [],
-    recordSubmission = true
+    recordSubmission = true,
+    expectedTrack = null,
+    expectedLessonId = null,
+    expectedTaskVersion = null
   }) {
     this.lessonManager.refreshLessonsConfig?.();
     const state = this.progress[studentKey];
-    const { track, taskProgress, lesson } = this.getActiveTelegramTaskContext(state);
+    const { track, taskProgress, lesson } = this.getActiveTelegramTaskContext(
+      state,
+      expectedTrack
+    );
     if (!state || !taskProgress) {
       throw new Error(`Active Telegram ${track} task progress is missing for ${studentKey}.`);
     }
     const activeLessonId = track === 'grammar'
       ? state.currentLessonId
       : taskProgress.activeLessonId;
+    if ((expectedLessonId && activeLessonId !== expectedLessonId) ||
+        (expectedTaskVersion && lesson &&
+          getLessonTaskVersion(lesson) !== expectedTaskVersion)) {
+      this.logger.info(
+        `[Telegram] Did not grade a submission for ${studentKey}; its active lesson or task changed before grading.`
+      );
+      await this.bot.sendMessage(
+        chatId,
+        'الحصة أو التمرين اتغير قبل ما أراجع إجابتك. ما صححتها بمفتاح مختلف؛ أرسل إجابتك لآخر تمرين وصلك.',
+        messageId
+      );
+      return false;
+    }
     if (!lesson || lesson.id !== activeLessonId) {
       taskProgress.status = 'lesson_unavailable';
       this.saveProgress();
