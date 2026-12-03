@@ -2371,7 +2371,7 @@ test('overview and student progress report Telegram learner joins and lesson act
   assert.equal(musa.incomingMessagesLast7Days, 1);
 });
 
-test('lesson participation counts unique Telegram learners by sequential lesson', () => {
+test('lesson participation counts unique Telegram learners across all tracks', () => {
   const grade = 'grade_3_secondary';
   const progress = listDashboardStudentProgress({
     ...sampleData,
@@ -2382,7 +2382,19 @@ test('lesson participation counts unique Telegram learners by sequential lesson'
           { id: 'lesson_1', title: 'Lesson One' },
           { id: 'lesson_2', title: 'Lesson Two' },
           { id: 'lesson_3', title: 'Lesson Three' }
-        ]
+        ],
+        standaloneLessons: [
+          { id: 'spine_1', title: 'SPINE One' },
+          { id: 'spine_2', title: 'SPINE Two' }
+        ],
+        collections: {
+          treasure_island: {
+            lessons: [
+              { id: 'literature_1', title: 'Literature One' },
+              { id: 'literature_2', title: 'Literature Two' }
+            ]
+          }
+        }
       }
     },
     telegramProgress: {
@@ -2393,7 +2405,19 @@ test('lesson participation counts unique Telegram learners by sequential lesson'
         currentLessonId: 'lesson_2',
         currentLessonIndex: 1,
         status: 'awaiting_task',
-        lessonCompletionCounts: { lesson_1: 1 }
+        lessonCompletionCounts: { lesson_1: 1 },
+        telegramLessonTracks: {
+          spine: {
+            completedLessonIds: ['spine_1'],
+            activeLessonId: 'spine_2',
+            status: 'awaiting_task'
+          },
+          literature: {
+            completedLessonIds: ['literature_1'],
+            activeLessonId: 'literature_2',
+            status: 'awaiting_task'
+          }
+        }
       },
       'telegram:-101:11': {
         telegramUserId: 11,
@@ -2409,13 +2433,29 @@ test('lesson participation counts unique Telegram learners by sequential lesson'
         currentLessonId: 'lesson_2',
         currentLessonIndex: 1,
         status: 'awaiting_reattempt',
-        lessonCompletionCounts: { lesson_1: 2 }
+        lessonCompletionCounts: { lesson_1: 2 },
+        telegramLessonTracks: {
+          spine: {
+            activeLessonId: 'spine_1',
+            status: 'awaiting_reattempt'
+          },
+          literature: {
+            activeLessonId: 'literature_1',
+            status: 'awaiting_task'
+          }
+        }
       },
       'telegram:-100:13': {
         telegramUserId: 13,
         grade,
         currentLessonId: 'lesson_1',
-        status: 'awaiting_task'
+        status: 'awaiting_task',
+        telegramLessonTracks: {
+          literature: {
+            activeLessonId: 'literature_2',
+            status: 'awaiting_task'
+          }
+        }
       }
     }
   });
@@ -2423,30 +2463,80 @@ test('lesson participation counts unique Telegram learners by sequential lesson'
   assert.deepEqual(progress.insights.lessonParticipationByGrade, [{
     gradeKey: grade,
     gradeName: 'Third Secondary',
-    lessons: [
+    tracks: [
       {
-        id: 'lesson_1',
-        title: 'Lesson One',
-        studentsReached: 3,
-        studentsCompleted: 2,
-        studentsInProgress: 2,
-        dropFromPrevious: null
+        track: 'grammar',
+        trackName: 'Grammar',
+        lessons: [
+          {
+            id: 'lesson_1',
+            title: 'Lesson One',
+            studentsReached: 3,
+            studentsCompleted: 2,
+            studentsInProgress: 2,
+            dropFromPrevious: null
+          },
+          {
+            id: 'lesson_2',
+            title: 'Lesson Two',
+            studentsReached: 2,
+            studentsCompleted: 0,
+            studentsInProgress: 2,
+            dropFromPrevious: 1
+          },
+          {
+            id: 'lesson_3',
+            title: 'Lesson Three',
+            studentsReached: 0,
+            studentsCompleted: 0,
+            studentsInProgress: 0,
+            dropFromPrevious: 2
+          }
+        ]
       },
       {
-        id: 'lesson_2',
-        title: 'Lesson Two',
-        studentsReached: 2,
-        studentsCompleted: 0,
-        studentsInProgress: 2,
-        dropFromPrevious: 1
+        track: 'spine',
+        trackName: 'SPINE',
+        lessons: [
+          {
+            id: 'spine_1',
+            title: 'SPINE One',
+            studentsReached: 2,
+            studentsCompleted: 1,
+            studentsInProgress: 1,
+            dropFromPrevious: null
+          },
+          {
+            id: 'spine_2',
+            title: 'SPINE Two',
+            studentsReached: 1,
+            studentsCompleted: 0,
+            studentsInProgress: 1,
+            dropFromPrevious: 1
+          }
+        ]
       },
       {
-        id: 'lesson_3',
-        title: 'Lesson Three',
-        studentsReached: 0,
-        studentsCompleted: 0,
-        studentsInProgress: 0,
-        dropFromPrevious: 2
+        track: 'literature',
+        trackName: 'Literature',
+        lessons: [
+          {
+            id: 'literature_1',
+            title: 'Literature One',
+            studentsReached: 3,
+            studentsCompleted: 1,
+            studentsInProgress: 1,
+            dropFromPrevious: null
+          },
+          {
+            id: 'literature_2',
+            title: 'Literature Two',
+            studentsReached: 2,
+            studentsCompleted: 0,
+            studentsInProgress: 2,
+            dropFromPrevious: 1
+          }
+        ]
       }
     ]
   }]);
@@ -3115,6 +3205,33 @@ test('student activity counts incoming messages by local weekday and hour for th
     /timezone is invalid/
   );
   assert.equal(getDashboardStudentActivity(data, '1003@g.us', 30, 'UTC', now), null);
+});
+
+test('Telegram student activity returns timezone-aware daily counts and ignores out-of-range events', () => {
+  const now = Date.UTC(2026, 9, 15, 12);
+  const jid = 'telegram:-100123:44';
+  const data = {
+    telegramProgress: {
+      [jid]: {
+        activityTimestamps: [
+          new Date(Date.UTC(2026, 9, 15, 1)).toISOString(),
+          new Date(Date.UTC(2026, 9, 15, 4)).toISOString(),
+          new Date(Date.UTC(2026, 9, 15, 4)).toISOString(),
+          new Date(Date.UTC(2026, 9, 16, 3)).toISOString(),
+          new Date(Date.UTC(2026, 8, 15, 12)).toISOString()
+        ]
+      }
+    }
+  };
+  const activity = getDashboardStudentActivity(data, jid, 30, 'America/New_York', now);
+
+  assert.equal(activity.totalMessages, 3);
+  assert.equal(activity.activeDays, 2);
+  assert.equal(activity.dailyActivity.length, 30);
+  assert.equal(activity.dailyActivity.find(day => day.date === '2026-10-14').incoming, 1);
+  assert.equal(activity.dailyActivity.find(day => day.date === '2026-10-15').incoming, 2);
+  assert.equal(activity.dailyActivity.find(day => day.date === '2026-10-13').incoming, 0);
+  assert.equal(getDashboardStudentActivity({ telegramProgress: {} }, jid, 30, 'UTC', now), null);
 });
 
 test('student activity can browse an earlier date range without counting newer messages', () => {

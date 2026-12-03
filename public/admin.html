@@ -1099,10 +1099,11 @@
     .student-insight-bar.outgoing { background: #79a8cf; }
     .student-insight-bar.response { background: #d29a35; }
     .student-insight-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .student-insight-legend > span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; }
     .student-insight-legend button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
     .student-insight-legend button[aria-pressed="false"] { color: var(--muted); opacity: .7; }
     .student-insight-legend button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-    .student-insight-legend i { width: 12px; height: 8px; border-radius: 2px; background: var(--series-color); }
+    .student-insight-legend i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; background: var(--series-color, #23875a); }
     .student-insight-legend i.is-line { height: 0; border-top: 3px solid var(--series-color); border-radius: 0; background: transparent; }
     .student-insight-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; color: var(--muted); font-size: 10px; }
     .student-insight-summary strong { color: var(--ink); }
@@ -1112,16 +1113,91 @@
     .lesson-follow-through strong { color: var(--ink); }
     .roster-insights { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(240px, .8fr); gap: 13px; margin-top: 14px; }
     .roster-insight-panel { min-width: 0; padding: 15px 17px; }
-    .lesson-participation-controls { display: flex; justify-content: flex-end; margin: 8px 0; }
-    .lesson-participation-controls label { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
-    .lesson-participation-controls select { max-width: 260px; }
+    .lesson-participation-panel { margin-top: 14px; }
+    .lesson-participation-controls { display: flex; flex-wrap: wrap; align-items: end; justify-content: flex-end; gap: 10px; margin: 8px 0; }
+    .lesson-participation-controls label { display: grid; gap: 4px; color: var(--muted); font-size: 10px; font-weight: 650; }
+    .lesson-participation-controls select {
+      min-width: 0;
+      min-height: 38px;
+      padding: 8px 32px 8px 11px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+        linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+      background-position:
+        calc(100% - 13px) 50%,
+        calc(100% - 8px) 50%;
+      background-repeat: no-repeat;
+      background-size: 5px 5px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      color-scheme: light;
+      appearance: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    #lesson-participation-grade { width: min(230px, 100%); }
+    #lesson-participation-track { width: min(160px, 100%); }
+    .lesson-participation-controls select:hover:not(:disabled) { border-color: var(--green); }
+    .lesson-participation-controls select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+    .lesson-participation-controls select:disabled { cursor: not-allowed; opacity: .6; }
+    .lesson-participation-controls select option { color: var(--ink); background: var(--paper); }
     .lesson-participation-list { display: grid; gap: 10px; margin-top: 12px; }
     .lesson-participation-row { display: grid; grid-template-columns: minmax(100px, .8fr) minmax(100px, 1.2fr) minmax(150px, 1fr); align-items: center; gap: 10px; }
     .lesson-participation-title { overflow-wrap: anywhere; color: var(--ink); font-size: 11px; font-weight: 700; }
-    .lesson-participation-track { position: relative; height: 10px; overflow: hidden; border-radius: 99px; background: var(--line); }
+    .lesson-participation-track { position: relative; height: 10px; overflow: hidden; border-radius: 99px; background: var(--line); cursor: help; }
+    .lesson-participation-track:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
     .lesson-participation-bar { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
     .lesson-participation-bar.reached { background: #8ab59b; }
     .lesson-participation-bar.completed { background: var(--green); }
+    .lesson-participation-bar-wrap { position: relative; min-width: 0; }
+    .lesson-participation-tooltip {
+      position: absolute;
+      z-index: 20;
+      bottom: calc(100% + 9px);
+      left: 50%;
+      display: grid;
+      gap: 2px;
+      width: max-content;
+      max-width: min(280px, calc(100vw - 32px));
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      color: var(--ink);
+      background: var(--paper);
+      box-shadow: 0 10px 24px rgba(20, 35, 29, .18);
+      font-size: 10px;
+      line-height: 1.4;
+      text-align: center;
+      white-space: normal;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: translate(-50%, 4px);
+      transition: opacity .14s ease, transform .14s ease, visibility .14s;
+    }
+    .lesson-participation-tooltip::after {
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      width: 8px;
+      height: 8px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+      content: "";
+      transform: translate(-50%, -50%) rotate(45deg);
+    }
+    .lesson-participation-tooltip strong { color: var(--green); font-size: 12px; }
+    .lesson-participation-bar-wrap:hover .lesson-participation-tooltip,
+    .lesson-participation-track:focus-visible + .lesson-participation-tooltip {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(-50%, 0);
+    }
     .lesson-participation-counts { color: var(--muted); font-size: 10px; }
     .lesson-participation-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; color: var(--muted); font-size: 10px; }
     .lesson-participation-legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -1197,9 +1273,16 @@
     .progress-gender-control { display: grid; justify-items: start; gap: 5px; min-width: 150px; color: var(--muted); font-size: 12px; }
     #progress-gender-filter { background: var(--paper); color: var(--ink); }
     .recent-student-answers { margin: 14px 0; padding: 16px; }
-    .recent-student-answers-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .recent-student-answers-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .recent-student-answers-heading-main { display: grid; min-width: 0; gap: 3px; }
     .recent-student-answers h3 { margin: 0; font-size: 14px; }
-    .recent-student-answers > p { margin: 5px 0 12px; color: var(--muted); font-size: 12px; }
+    .recent-student-answers-content > p { margin: 5px 0 12px; color: var(--muted); font-size: 12px; }
+    .recent-student-answers-content[hidden] { display: none; }
+    .recent-student-answers-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--paper); font: inherit; font-size: 11px; font-weight: 650; }
+    .recent-student-answers-toggle:hover { border-color: var(--green); color: var(--green); }
+    .recent-student-answers-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+    .recent-student-answers-toggle-icon { display: inline-block; font-size: 15px; line-height: 1; transition: transform .16s ease; }
+    .recent-student-answers-toggle[aria-expanded="false"] .recent-student-answers-toggle-icon { transform: rotate(-90deg); }
     .student-answer-controls { margin: 0 0 10px; }
     .student-answer-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; font-weight: 650; }
     .student-answer-list { display: grid; gap: 7px; }
@@ -1240,6 +1323,9 @@
     .student-answer-recheck:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     @media (max-width: 640px) {
       .recent-student-answers { padding: 13px; }
+      .recent-student-answers-heading { align-items: flex-start; }
+      .recent-student-answers-heading-main { flex: 1 1 auto; }
+      .recent-student-answers-toggle { padding: 5px 8px; }
       .student-answer-head { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 9px; }
       .student-answer-summary-meta { justify-content: flex-start; }
       .student-answer-preview { grid-column: 1 / -1; }
@@ -1332,6 +1418,7 @@
     .student-profile-body { display: grid; gap: 16px; max-height: calc(min(88vh, 860px) - 74px); overflow-y: auto; padding: 20px 24px 24px; }
     .student-profile-section { min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 11px; background: #fbfdfb; }
     .student-profile-section h3 { margin: 0 0 12px; font-size: 12px; }
+    .student-profile-activity-status { margin: 0; color: var(--muted); font-size: 10px; }
     .student-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
     .student-profile-field { min-width: 0; }
     .student-profile-field small { display: block; margin-bottom: 3px; color: var(--muted); font-size: 9px; }
@@ -1845,6 +1932,15 @@
       background-color: #18231d;
       border-color: var(--line);
     }
+    :root[data-theme="dark"] .lesson-participation-controls select {
+      color: var(--ink);
+      background-color: var(--paper);
+      color-scheme: dark;
+    }
+    :root[data-theme="dark"] .lesson-participation-controls select option {
+      color: var(--ink);
+      background: var(--paper);
+    }
     :root[data-theme="dark"] .chat-item,
     :root[data-theme="dark"] .message.client,
     :root[data-theme="dark"] .agent-conversation,
@@ -2160,7 +2256,7 @@
     .score-distribution-empty,
     .leaderboard-status,
     .progress-filter-count,
-    .recent-student-answers > p,
+    .recent-student-answers-content > p,
     .student-answer-meta,
     .student-answer-reply-status,
     .student-answer-recheck-status,
@@ -3036,7 +3132,7 @@
             <div class="roster-follow-up-list" id="progress-follow-up-list-page" aria-live="polite"></div>
           </article>
         </div>
-        <article class="panel roster-insight-panel" aria-labelledby="lesson-participation-title">
+        <article class="panel roster-insight-panel lesson-participation-panel" aria-labelledby="lesson-participation-title">
           <div class="section-heading" style="margin:0">
             <div>
               <h3 id="lesson-participation-title">Lesson participation</h3>
@@ -3046,6 +3142,13 @@
               <label for="lesson-participation-grade">Grade
                 <select id="lesson-participation-grade"><option value="">Loading…</option></select>
               </label>
+            <label for="lesson-participation-track">Track
+              <select id="lesson-participation-track">
+                <option value="grammar">Grammar</option>
+                <option value="spine">SPINE</option>
+                <option value="literature">Literature</option>
+              </select>
+            </label>
             </div>
           </div>
           <div class="lesson-participation-chart" id="lesson-participation-chart" aria-live="polite">
@@ -3058,21 +3161,31 @@
         </article>
         <article class="panel recent-student-answers" aria-labelledby="recent-student-answers-title">
           <div class="recent-student-answers-heading">
-            <h3 id="recent-student-answers-title">Latest student responses</h3>
-            <span class="student-answer-count" id="recent-student-answer-count" aria-live="polite"></span>
+            <div class="recent-student-answers-heading-main">
+              <h3 id="recent-student-answers-title">Latest student responses</h3>
+              <span class="student-answer-count" id="recent-student-answer-count" aria-live="polite"></span>
+            </div>
+            <button class="recent-student-answers-toggle" id="recent-student-answers-toggle"
+              type="button" aria-expanded="true" aria-controls="recent-student-answers-content"
+              aria-label="Collapse latest student responses">
+              <span data-recent-student-answers-toggle-label>Collapse</span>
+              <span class="recent-student-answers-toggle-icon" aria-hidden="true">⌄</span>
+            </button>
           </div>
-          <p>Recent student messages and task answers. Reply here to send a private Telegram message to the student.</p>
-          <div class="student-answer-controls">
-            <label for="student-answer-type-filter">Response type
-              <select id="student-answer-type-filter">
-                <option value="all">All response types</option>
-                <option value="message">Student message</option>
-                <option value="task">Task answer</option>
-              </select>
-            </label>
-          </div>
-          <div class="student-answer-list" id="recent-student-answer-list" aria-live="polite">
-            <p class="student-insight-empty">Loading student answers…</p>
+          <div class="recent-student-answers-content" id="recent-student-answers-content">
+            <p>Recent student messages and task answers. Reply here to send a private Telegram message to the student.</p>
+            <div class="student-answer-controls">
+              <label for="student-answer-type-filter">Response type
+                <select id="student-answer-type-filter">
+                  <option value="all">All response types</option>
+                  <option value="message">Student message</option>
+                  <option value="task">Task answer</option>
+                </select>
+              </label>
+            </div>
+            <div class="student-answer-list" id="recent-student-answer-list" aria-live="polite">
+              <p class="student-insight-empty">Loading student answers…</p>
+            </div>
           </div>
         </article>
         <div class="panel table-wrap">
@@ -3670,6 +3783,11 @@
       <button class="student-profile-close" id="student-profile-close" type="button">Close</button>
     </div>
     <div class="student-profile-body">
+      <section class="student-profile-section" aria-labelledby="student-profile-activity-title">
+        <h3 id="student-profile-activity-title">Activity over the last 30 days</h3>
+        <p class="student-profile-activity-status" id="student-profile-activity-status" aria-live="polite">Loading activity…</p>
+        <div id="student-profile-activity-chart"></div>
+      </section>
       <section class="student-profile-section" aria-labelledby="student-profile-progress-title">
         <h3 id="student-profile-progress-title">Progress and activity</h3>
         <div class="student-profile-grid" id="student-profile-details"></div>
@@ -7832,20 +7950,28 @@
       return `${Math.floor(seconds / 86400)}d ${Math.floor(seconds % 86400 / 3600)}h`;
     }
 
-    function renderStudentMessageTrend(dailyActivity, selector) {
+    function renderStudentMessageTrend(dailyActivity, selector, options = {}) {
       const container = $(selector);
       const days = Array.isArray(dailyActivity) ? dailyActivity : [];
+      const includeOutgoing = options.includeOutgoing !== false;
+      const studentLabel = options.studentLabel || 'Student messages';
+      const activityLabel = options.activityLabel || 'student messages';
       const maximum = Math.max(1, ...days.map(day => day.incoming + day.outgoing));
       container.innerHTML = days.length ? `
-        <div class="student-insight-chart" role="img" aria-label="Daily student messages and agent replies over the selected period">
+        <div class="student-insight-chart" role="img" aria-label="Daily ${escapeHtml(studentLabel.toLowerCase())}${includeOutgoing ? ' and agent replies' : ''} over the selected period">
           ${days.map(day => {
             const incomingHeight = day.incoming / maximum * 54;
             const outgoingHeight = day.outgoing / maximum * 54;
-            const title = `${day.date}: ${day.incoming} student messages, ${day.outgoing} agent replies`;
-            return `<div class="student-insight-day" title="${escapeHtml(title)}"><span class="student-insight-stack"><i class="student-insight-bar incoming" style="height:${incomingHeight}%"></i><i class="student-insight-bar outgoing" style="height:${outgoingHeight}%"></i></span></div>`;
+            const date = new Date(`${day.date}T12:00:00Z`);
+            const weekday = new Intl.DateTimeFormat(undefined, {
+              weekday: 'long',
+              timeZone: 'UTC'
+            }).format(date);
+            const title = `${weekday}, ${formatDateKey(day.date, 'UTC')}: ${day.incoming} ${activityLabel}${includeOutgoing ? `, ${day.outgoing} agent replies` : ''}`;
+            return `<div class="student-insight-day" title="${escapeHtml(title)}"><span class="student-insight-stack"><i class="student-insight-bar incoming" style="height:${incomingHeight}%"></i>${includeOutgoing ? `<i class="student-insight-bar outgoing" style="height:${outgoingHeight}%"></i>` : ''}</span></div>`;
           }).join('')}
         </div>
-        <div class="student-insight-legend"><span><i></i>Student messages</span><span><i class="outgoing-key"></i>Agent replies</span></div>` :
+        <div class="student-insight-legend"><span><i></i>${escapeHtml(studentLabel)}</span>${includeOutgoing ? '<span><i class="outgoing-key" style="--series-color:#79a8cf"></i>Agent replies</span>' : ''}</div>` :
         '<div class="empty">No daily activity data for this period.</div>';
     }
 
@@ -8020,33 +8146,40 @@
 
     function renderLessonParticipation(groups) {
       const gradeSelect = $('#lesson-participation-grade');
+      const trackSelect = $('#lesson-participation-track');
       const chart = $('#lesson-participation-chart');
       const gradeGroups = Array.isArray(groups) ? groups : [];
       if (!gradeGroups.length) {
         gradeSelect.innerHTML = '<option value="">No grades</option>';
         gradeSelect.disabled = true;
+        trackSelect.disabled = true;
         chart.innerHTML = '<div class="empty">No sequential curriculum lessons are configured.</div>';
         return;
       }
 
       const selectedGrade = gradeSelect.value;
+      const selectedTrack = trackSelect.value || 'grammar';
       gradeSelect.innerHTML = gradeGroups.map(group =>
         `<option value="${escapeHtml(group.gradeKey)}">${escapeHtml(group.gradeName)}</option>`
       ).join('');
       const selectedGroup = gradeGroups.find(group => group.gradeKey === selectedGrade) ||
-        gradeGroups.find(group => group.lessons.some(lesson => lesson.studentsReached > 0)) ||
+        gradeGroups.find(group => group.tracks.some(track =>
+          track.lessons.some(lesson => lesson.studentsReached > 0))) ||
         gradeGroups[0];
       gradeSelect.disabled = false;
+      trackSelect.disabled = false;
       gradeSelect.value = selectedGroup.gradeKey;
-      const renderSelectedGrade = () => {
+      trackSelect.value = selectedTrack;
+      const renderSelectedParticipation = () => {
         const group = gradeGroups.find(item => item.gradeKey === gradeSelect.value);
-        if (!group?.lessons.length) {
-          chart.innerHTML = '<div class="empty">No sequential lessons are configured for this grade.</div>';
+        const track = group?.tracks.find(item => item.track === trackSelect.value);
+        if (!track?.lessons.length) {
+          chart.innerHTML = '<div class="empty">No sequential lessons are configured for this track and grade.</div>';
           return;
         }
-        const maximum = Math.max(1, ...group.lessons.map(lesson => lesson.studentsReached));
+        const maximum = Math.max(1, ...track.lessons.map(lesson => lesson.studentsReached));
         chart.innerHTML = `<div class="lesson-participation-list" role="list">
-          ${group.lessons.map(lesson => {
+          ${track.lessons.map((lesson, lessonIndex) => {
             const reachedWidth = lesson.studentsReached / maximum * 100;
             const completedWidth = lesson.studentsCompleted / maximum * 100;
             const change = lesson.dropFromPrevious === null
@@ -8057,19 +8190,36 @@
                   ? ` · ${Math.abs(lesson.dropFromPrevious).toLocaleString()} more reached than previous`
                   : '';
             const counts = `${lesson.studentsReached.toLocaleString()} reached · ${lesson.studentsCompleted.toLocaleString()} completed · ${lesson.studentsInProgress.toLocaleString()} active${change}`;
+            const completionRate = lesson.studentsReached > 0
+              ? `${(lesson.studentsCompleted / lesson.studentsReached * 100)
+                .toLocaleString(undefined, { maximumFractionDigits: 1 })}%`
+              : null;
+            const completionTooltip = completionRate
+              ? `${lesson.studentsCompleted.toLocaleString()} of ${lesson.studentsReached.toLocaleString()} learners who received this lesson completed it (${completionRate}).`
+              : 'No learners have received this lesson yet.';
+            const tooltipId = `lesson-participation-tooltip-${track.track}-${lessonIndex}`;
             return `<div class="lesson-participation-row" role="listitem">
               <span class="lesson-participation-title">${escapeHtml(lesson.title)}</span>
-              <div class="lesson-participation-track" role="img" aria-label="${escapeHtml(`${lesson.title}: ${counts}`)}">
-                <span class="lesson-participation-bar reached" style="width:${reachedWidth}%"></span>
-                <span class="lesson-participation-bar completed" style="width:${completedWidth}%"></span>
+              <div class="lesson-participation-bar-wrap">
+                <div class="lesson-participation-track" role="img" tabindex="0" aria-describedby="${tooltipId}" aria-label="${escapeHtml(`${lesson.title}: ${counts}. ${completionTooltip}`)}">
+                  <span class="lesson-participation-bar reached" style="width:${reachedWidth}%"></span>
+                  <span class="lesson-participation-bar completed" style="width:${completedWidth}%"></span>
+                </div>
+                <span class="lesson-participation-tooltip" id="${tooltipId}" role="tooltip">
+                  <strong>${completionRate ? `${escapeHtml(completionRate)} completed` : 'No completion data'}</strong>
+                  <span>${escapeHtml(lesson.studentsReached > 0
+                    ? `${lesson.studentsCompleted.toLocaleString()} of ${lesson.studentsReached.toLocaleString()} learners who received it`
+                    : 'No learners have received this lesson yet.')}</span>
+                </span>
               </div>
               <span class="lesson-participation-counts">${escapeHtml(counts)}</span>
             </div>`;
           }).join('')}
         </div>`;
       };
-      gradeSelect.onchange = renderSelectedGrade;
-      renderSelectedGrade();
+      gradeSelect.onchange = renderSelectedParticipation;
+      trackSelect.onchange = renderSelectedParticipation;
+      renderSelectedParticipation();
     }
 
     function renderRosterInsights(
@@ -8643,6 +8793,7 @@
     function openTelegramPrivateReply(jid) {
       responseTypeFilter = 'all';
       $('#student-answer-type-filter').value = 'all';
+      setRecentStudentAnswersExpanded(true);
       activateSection('progress', { refreshProgress: false });
       loadProgress().then(() => {
         const form = [...$('#recent-student-answer-list').querySelectorAll('[data-telegram-reply]')]
@@ -8670,6 +8821,56 @@
         kicked: 'Removed from group',
         removed: 'Removed from group'
       }[student.groupMembershipStatus] || 'Not recorded';
+    }
+
+    function loadProgressProfileActivity(student) {
+      const dialog = $('#student-profile-dialog');
+      const status = $('#student-profile-activity-status');
+      const chart = $('#student-profile-activity-chart');
+      const studentKey = `${student.platform}:${student.jid}`;
+      if (chart.dataset.studentKey === studentKey) return;
+      chart.dataset.studentKey = studentKey;
+      chart.replaceChildren();
+      status.textContent = 'Loading activity…';
+
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const query = new URLSearchParams({
+        jid: student.jid,
+        days: '30',
+        timeZone
+      });
+      api(`/api/admin/student-activity?${query}`, { skipDashboardCache: true })
+        .then(activity => {
+          if (chart.dataset.studentKey !== studentKey) return;
+          if (!dialog.open ||
+              progressProfileStudent?.jid !== student.jid ||
+              progressProfileStudent?.platform !== student.platform) {
+            chart.dataset.studentKey = '';
+            return;
+          }
+          const activityUnit = student.platform === 'Telegram'
+            ? 'activity event'
+            : 'incoming message';
+          const count = activity.totalMessages;
+          const activeDays = activity.activeDays;
+          status.textContent =
+            `${count.toLocaleString()} recorded ${activityUnit}${count === 1 ? '' : 's'} across ${activeDays.toLocaleString()} active days.`;
+          renderStudentMessageTrend(activity.dailyActivity, '#student-profile-activity-chart', {
+            includeOutgoing: student.platform === 'WhatsApp',
+            studentLabel: student.platform === 'Telegram' ? 'Student activity' : 'Student messages',
+            activityLabel: student.platform === 'Telegram' ? 'student activity events' : 'student messages'
+          });
+        })
+        .catch(error => {
+          if (chart.dataset.studentKey !== studentKey) return;
+          if (!dialog.open ||
+              progressProfileStudent?.jid !== student.jid ||
+              progressProfileStudent?.platform !== student.platform) {
+            chart.dataset.studentKey = '';
+            return;
+          }
+          status.textContent = `Could not load student activity: ${error.message}`;
+        });
     }
 
     function openProgressProfile(student) {
@@ -8778,6 +8979,7 @@
         ? actions.join('')
         : '<p class="student-profile-note">There are no lesson actions available for this student right now.</p>';
       if (!dialog.open) dialog.showModal();
+      loadProgressProfileActivity(student);
     }
 
     $('#student-profile-close').addEventListener('click', () => $('#student-profile-dialog').close());
@@ -9192,6 +9394,20 @@
     $('#student-answer-type-filter').addEventListener('change', event => {
       responseTypeFilter = event.currentTarget.value;
       renderRecentStudentAnswers(progressStudents);
+    });
+    function setRecentStudentAnswersExpanded(expanded) {
+      const toggle = $('#recent-student-answers-toggle');
+      const content = $('#recent-student-answers-content');
+      if (!toggle || !content) return;
+      const label = expanded ? 'Collapse' : 'Expand';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.setAttribute('aria-label', `${label} latest student responses`);
+      toggle.querySelector('[data-recent-student-answers-toggle-label]').textContent = label;
+      content.hidden = !expanded;
+    }
+    $('#recent-student-answers-toggle').addEventListener('click', event => {
+      const expanded = event.currentTarget.getAttribute('aria-expanded') === 'true';
+      setRecentStudentAnswersExpanded(!expanded);
     });
     $('#recent-student-answer-list').addEventListener('click', async event => {
       const expandButton = event.target.closest('[data-answer-expand]');

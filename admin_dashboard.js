@@ -814,75 +814,102 @@ function addLessonCompletionStats(gradeCurriculum, studentsProgress) {
 
 function getLessonParticipationByGrade(lessonsConfig, studentsProgress) {
   return Object.entries(lessonsConfig || {}).flatMap(([gradeKey, curriculum]) => {
-    const seenLessonIds = new Set();
-    const lessons = (Array.isArray(curriculum?.lessons) ? curriculum.lessons : [])
-      .filter(lesson => {
-        if (typeof lesson?.id !== 'string' || !lesson.id.trim() ||
-            seenLessonIds.has(lesson.id)) return false;
-        seenLessonIds.add(lesson.id);
-        return true;
-      });
-    if (!lessons.length) return [];
-
-    const stats = lessons.map(() => ({
-      reached: new Set(),
-      completed: new Set(),
-      inProgress: new Set()
-    }));
-    for (const [studentKey, student] of Object.entries(studentsProgress || {})) {
-      if (!student || typeof student !== 'object' || student.grade !== gradeKey) continue;
-      const userId = String(student.telegramUserId || studentKey.split(':').at(-1));
-      const receivedLessonIds = new Set(
-        (Array.isArray(student.lessonHistory) ? student.lessonHistory : [])
-          .filter(lessonId => typeof lessonId === 'string')
-      );
-      const completedLessonIds = new Set(
-        (Array.isArray(student.completedLessonIds) ? student.completedLessonIds : [])
-          .filter(lessonId => typeof lessonId === 'string')
-      );
-      const completionCounts = student.lessonCompletionCounts &&
-        typeof student.lessonCompletionCounts === 'object' &&
-        !Array.isArray(student.lessonCompletionCounts)
-        ? student.lessonCompletionCounts
-        : {};
-      for (const [index, lesson] of lessons.entries()) {
-        const completionCount = completionCounts[lesson.id];
-        const completed = completedLessonIds.has(lesson.id) ||
-          (Number.isSafeInteger(completionCount) && completionCount > 0);
-        const reached = completed ||
-          receivedLessonIds.has(lesson.id) ||
-          student.currentLessonId === lesson.id ||
-          (Number.isSafeInteger(student.currentLessonIndex) &&
-            student.currentLessonIndex >= index);
-        if (reached) stats[index].reached.add(userId);
-        if (completed) stats[index].completed.add(userId);
-        if (student.currentLessonId === lesson.id &&
-            ['awaiting_task', 'awaiting_reattempt'].includes(student.status)) {
-          stats[index].inProgress.add(userId);
+    const trackConfigs = [
+      { key: 'grammar', name: 'Grammar', lessons: curriculum?.lessons },
+      { key: 'spine', name: 'SPINE', lessons: curriculum?.standaloneLessons },
+      {
+        key: 'literature',
+        name: 'Literature',
+        lessons: curriculum?.collections?.treasure_island?.lessons
+      }
+    ];
+    const tracks = trackConfigs.map(({ key, name, lessons: configuredLessons }) => {
+      const seenLessonIds = new Set();
+      const lessons = (Array.isArray(configuredLessons) ? configuredLessons : [])
+        .filter(lesson => {
+          if (typeof lesson?.id !== 'string' || !lesson.id.trim() ||
+              seenLessonIds.has(lesson.id)) return false;
+          seenLessonIds.add(lesson.id);
+          return true;
+        });
+      const stats = lessons.map(() => ({
+        reached: new Set(),
+        completed: new Set(),
+        inProgress: new Set()
+      }));
+      for (const [studentKey, student] of Object.entries(studentsProgress || {})) {
+        if (!student || typeof student !== 'object' || student.grade !== gradeKey) continue;
+        const userId = String(student.telegramUserId || studentKey.split(':').at(-1));
+        const trackProgress = key === 'grammar'
+          ? student
+          : student.telegramLessonTracks?.[key];
+        if (!trackProgress || typeof trackProgress !== 'object') continue;
+        const receivedLessonIds = new Set(
+          (Array.isArray(trackProgress.lessonHistory) ? trackProgress.lessonHistory : [])
+            .filter(lessonId => typeof lessonId === 'string')
+        );
+        const completedLessonIds = new Set(
+          (Array.isArray(trackProgress.completedLessonIds)
+            ? trackProgress.completedLessonIds
+            : [])
+            .filter(lessonId => typeof lessonId === 'string')
+        );
+        const completionCounts = trackProgress.lessonCompletionCounts &&
+          typeof trackProgress.lessonCompletionCounts === 'object' &&
+          !Array.isArray(trackProgress.lessonCompletionCounts)
+          ? trackProgress.lessonCompletionCounts
+          : {};
+        const activeLessonId = key === 'grammar'
+          ? trackProgress.currentLessonId
+          : trackProgress.activeLessonId;
+        const activeLessonIndex = lessons.findIndex(lesson => lesson.id === activeLessonId);
+        for (const [index, lesson] of lessons.entries()) {
+          const completionCount = completionCounts[lesson.id];
+          const completed = completedLessonIds.has(lesson.id) ||
+            (Number.isSafeInteger(completionCount) && completionCount > 0);
+          const reached = completed ||
+            receivedLessonIds.has(lesson.id) ||
+            activeLessonId === lesson.id ||
+            (key === 'grammar' &&
+              Number.isSafeInteger(trackProgress.currentLessonIndex) &&
+              trackProgress.currentLessonIndex >= index) ||
+            (activeLessonIndex >= 0 && activeLessonIndex > index);
+          if (reached) stats[index].reached.add(userId);
+          if (completed) stats[index].completed.add(userId);
+          if (activeLessonId === lesson.id &&
+              ['awaiting_task', 'awaiting_reattempt'].includes(trackProgress.status)) {
+            stats[index].inProgress.add(userId);
+          }
         }
       }
-    }
 
-    let previousReached = null;
+      let previousReached = null;
+      return {
+        track: key,
+        trackName: name,
+        lessons: lessons.map((lesson, index) => {
+          const lessonStats = stats[index];
+          const studentsReached = lessonStats.reached.size;
+          const dropFromPrevious = previousReached === null
+            ? null
+            : previousReached - studentsReached;
+          previousReached = studentsReached;
+          return {
+            id: lesson.id,
+            title: lesson.title || lesson.id,
+            studentsReached,
+            studentsCompleted: lessonStats.completed.size,
+            studentsInProgress: lessonStats.inProgress.size,
+            dropFromPrevious
+          };
+        })
+      };
+    });
+    if (!tracks.some(track => track.lessons.length)) return [];
     return [{
       gradeKey,
       gradeName: curriculum.name || gradeKey,
-      lessons: lessons.map((lesson, index) => {
-        const lessonStats = stats[index];
-        const studentsReached = lessonStats.reached.size;
-        const dropFromPrevious = previousReached === null
-          ? null
-          : previousReached - studentsReached;
-        previousReached = studentsReached;
-        return {
-          id: lesson.id,
-          title: lesson.title || lesson.id,
-          studentsReached,
-          studentsCompleted: lessonStats.completed.size,
-          studentsInProgress: lessonStats.inProgress.size,
-          dropFromPrevious
-        };
-      })
+      tracks
     }];
   });
 }
@@ -2462,7 +2489,64 @@ export function getDashboardStudentActivity(
   now = Date.now(),
   endDate = null
 ) {
-  if (!jid || !isDirectChat(jid)) return null;
+  if (typeof jid !== 'string' || !jid) return null;
+  if (jid.startsWith('telegram:')) {
+    const student = data.telegramProgress?.[jid];
+    if (!student) return null;
+    if (![30, 90].includes(days)) throw new Error('Activity range must be 30 or 90 days.');
+    if (typeof timeZone !== 'string' || !timeZone.trim() || timeZone.length > 100) {
+      throw new Error('A valid timezone is required.');
+    }
+
+    let formatter;
+    try {
+      formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      });
+    } catch {
+      throw new Error('The requested timezone is invalid.');
+    }
+
+    const dateKey = timestamp => {
+      const parts = Object.fromEntries(
+        formatter.formatToParts(new Date(timestamp)).map(part => [part.type, part.value])
+      );
+      return `${parts.year}-${parts.month}-${parts.day}`;
+    };
+    const todayDate = dateKey(now);
+    const periodEnd = endDate || todayDate;
+    if (!isValidCalendarDateKey(periodEnd) || periodEnd > todayDate) {
+      throw new Error('A valid past or current activity end date is required.');
+    }
+    const periodDates = getCalendarDatesEndingAt(periodEnd, days);
+    const dailyActivityByDate = new Map(periodDates.map(date => [date, 0]));
+    for (const timestamp of telegramActivityTimestamps(student)) {
+      if (timestamp > now) continue;
+      const date = dateKey(timestamp);
+      if (dailyActivityByDate.has(date)) {
+        dailyActivityByDate.set(date, dailyActivityByDate.get(date) + 1);
+      }
+    }
+    const dailyActivity = periodDates.map(date => ({
+      date,
+      incoming: dailyActivityByDate.get(date),
+      outgoing: 0,
+      responseCount: 0,
+      medianResponseMs: null
+    }));
+    return {
+      jid,
+      days,
+      timeZone,
+      totalMessages: dailyActivity.reduce((total, day) => total + day.incoming, 0),
+      activeDays: dailyActivity.filter(day => day.incoming > 0).length,
+      dailyActivity
+    };
+  }
+  if (!isDirectChat(jid)) return null;
   if (![30, 90].includes(days)) throw new Error('Activity range must be 30 or 90 days.');
   if (typeof timeZone !== 'string' || !timeZone.trim() || timeZone.length > 100) {
     throw new Error('A valid timezone is required.');
