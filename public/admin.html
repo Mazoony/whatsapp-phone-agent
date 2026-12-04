@@ -3701,7 +3701,7 @@
                 <div class="rubric-head">
                   <div>
                     <span class="section-sublabel">AI Grading Rubric &amp; Answer Key (مفتاح الإجابات للتصحيح الآلي)</span>
-                    <small class="field-hint">Used by the AI evaluator to check meaning, accept valid paraphrases, and provide hints. For open-ended video questions, include the essential ideas in the model answer and grading criteria.</small>
+                    <small class="field-hint">Used by the AI evaluator to check meaning, accept valid paraphrases, and provide hints. Separate exact alternatives in the answer field with / (for example: goes / go). For open-ended video questions, include the essential ideas in the model answer and grading criteria.</small>
                   </div>
                   <div class="rubric-actions">
                     <button type="button" class="btn-micro" id="generate-answer-key-btn">✦ Draft Answer Keys with AI</button>
@@ -3718,8 +3718,8 @@
                 </div>
 
                 <div class="rubric-bulk-box" id="rubric-bulk-container" hidden>
-                  <textarea id="lesson-form-rubric-bulk" rows="6" placeholder="1. interprets — A singular subject; add -s.&#10;2. maintains — A singular subject; add -s."></textarea>
-                  <small class="field-hint">One question answer and explanation per line.</small>
+                  <textarea id="lesson-form-rubric-bulk" rows="6" placeholder="1. goes / go — Both forms are accepted here.&#10;2. maintains — A singular subject; add -s."></textarea>
+                  <small class="field-hint">One question key per line. Separate acceptable answers with / before the explanation.</small>
                 </div>
               </div>
 
@@ -14718,7 +14718,7 @@
       container.innerHTML = rubricRows.map((item, index) => `
         <div class="rubric-row" data-rubric-idx="${index}">
           <span class="rubric-num">${index + 1}.</span>
-          <input type="text" placeholder="Answer (e.g. interprets)" value="${escapeHtml(item.text.split('—')[0]?.trim() || item.text)}" data-rubric-ans="${index}" required>
+          <input type="text" placeholder="Answer or alternatives (e.g. goes / go)" value="${escapeHtml(item.text.split('—')[0]?.trim() || item.text)}" data-rubric-ans="${index}" required>
           <input type="text" placeholder="Explanation / Hint (e.g. Singular subject; add -s)" value="${escapeHtml(item.text.includes('—') ? item.text.split('—').slice(1).join('—').trim() : '')}" data-rubric-hint="${index}">
           <button class="rubric-delete-btn" type="button" data-delete-rubric="${index}" title="Remove question key">✕</button>
         </div>

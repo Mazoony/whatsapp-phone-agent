@@ -57,6 +57,17 @@ test('answer-key generation returns one reviewed draft entry per numbered exerci
   });
 });
 
+test('answer keys treat slash-separated answers as accepted alternatives', () => {
+  assert.deepEqual(
+    parseAnswerKey('1. has / have — Both forms are valid. Also accepted: has got; possesses'),
+    {
+      expectedAnswer: 'has',
+      acceptedAnswers: ['have', 'has got', 'possesses'],
+      explanation: 'Both forms are valid.'
+    }
+  );
+});
+
 test('answer-key generation rejects missing questions, malformed results, and non-consecutive numbering', async () => {
   await assert.rejects(
     generateLessonAnswerKey(' \n', '', { generateContent: async () => '{}' }),

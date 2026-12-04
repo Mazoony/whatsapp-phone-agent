@@ -293,13 +293,18 @@ function isValidTaskEvaluation(result, answerCount, pendingQuestionNumbers) {
 export function parseAnswerKey(answerKeyEntry) {
   const entry = String(answerKeyEntry || '').trim()
     .replace(/^\s*\d+\s*[:.)/-]\s*/, '');
-  const [expectedAnswer, explanation = ''] = entry.split(/\s+—\s+/, 2);
+  const [answerOptions = '', explanation = ''] = entry.split(/\s+—\s+/, 2);
+  const [expectedAnswer = '', ...slashAcceptedAnswers] = answerOptions
+    .split(/\s*\/\s*/)
+    .map(answer => answer.trim())
+    .filter(Boolean);
   const acceptedMatch = /also accepted:\s*(.+)$/i.exec(explanation);
-  const acceptedAnswers = acceptedMatch
+  const annotatedAcceptedAnswers = acceptedMatch
     ? acceptedMatch[1].split(/\s*[;,]\s*/).map(answer => answer.trim()).filter(Boolean)
     : [];
+  const acceptedAnswers = [...slashAcceptedAnswers, ...annotatedAcceptedAnswers];
   return {
-    expectedAnswer: expectedAnswer.trim(),
+    expectedAnswer,
     acceptedAnswers,
     explanation: acceptedMatch
       ? explanation.slice(0, acceptedMatch.index).trim()

@@ -350,6 +350,25 @@
               "T",
               "F"
             ]
+          },
+          {
+            "id": "lesson_3",
+            "title": "Chapter 1: The Old Pirate",
+            "videoFile": "media/lessons/grade_3_secondary/treasure_island/Treasure_Island_-_Chapter_1_The_Old_Pirate_-_Lesson_3.mp4",
+            "caption": "🎬 فيديو الحصة | مستر مازن (eShool)",
+            "introMessage": "يا هلا بيك! الحصة برسل ليك الفيديو والتمرين هسي 👇",
+            "hasExercise": true,
+            "taskMessage": "جاوب على الأسئلة دي:\nAnswer the following questions:\n\n1. Who tells the story Treasure Island?\n2. When did the story start?\n3. How old was Jim when the story started?\n4. Who is the dead man in the sailor's song?\n5. Who opened the door of the inn for the old pirate?\n6. \"Bring me a glass of rum\" who said that?\n7. What does Jim see on the cart when the old pirate arrived?",
+            "sourceNotes": "",
+            "answerKey": [
+              "Jim / Jim Hawkins",
+              "1756 / in 1756",
+              "12 / 12 years old",
+              "Captain Flint",
+              "Jim's father / Jims father",
+              "The old pirate / the old sialor",
+              "Wooden box / wooden chest"
+            ]
           }
         ]
       }
