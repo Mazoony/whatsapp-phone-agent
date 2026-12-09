@@ -6,6 +6,7 @@ import { sendHumanizedMessage } from '../../humanization.js';
 import { followUpManager } from './followup_manager.js';
 import { getEligibleBroadcastContacts } from '../../broadcast_utils.js';
 import { getPhoneJid } from '../../phonebook.js';
+import { lessonManager } from '../../lesson_manager.js';
 import { BROADCAST_MEDIA_DIRECTORY, readBroadcastMedia } from '../../broadcast_media.js';
 import { LESSON_MEDIA_DIR } from '../../curriculum_manager.js';
 
@@ -307,6 +308,14 @@ class BroadcastManager {
       }
 
       const jid = job.jids[jobState.nextIndex];
+      const lessonPlan = job.lessonCampaign?.recipients?.[jid];
+      if (job.lessonCampaign && !lessonPlan) {
+        jobState.skipped += 1;
+        jobState.nextIndex += 1;
+        state.jobs[job.id] = jobState;
+        this.saveState(state);
+        continue;
+      }
       const eligible = getEligibleBroadcastContacts({
         contacts: historyManager.contacts,
         history: historyManager.history
@@ -330,18 +339,40 @@ class BroadcastManager {
         if (Number.isFinite(activityAt)) {
           console.log(`[Broadcast] Sending to ${contact.phoneNumber.slice(-4)}; selected chat activity at ${new Date(activityAt).toISOString()} (${job.activityTimeZone || 'UTC'}, ${job.activityDate || 'date filter'}).`);
         }
-        if (job.lessonVideo) {
+        if (job.lessonCampaign) {
+          const result = await lessonManager.deliverLessonCampaign(
+            sock,
+            jid,
+            lessonPlan.gradeKey,
+            lessonPlan.lessonIds,
+            jid,
+            job.id,
+            lessonPlan.expectedCurrentLessonId,
+            lessonPlan.expectedProgressStatus
+          );
+          if (result.status === 'sent') {
+            jobState.sent += 1;
+          } else if (result.status === 'skipped') {
+            jobState.skipped += 1;
+            console.log(`[Lesson Campaign] Skipped ${contact.phoneNumber.slice(-4)}: ${result.reason}`);
+          } else {
+            jobState.uncertain += 1;
+            console.error(`[Lesson Campaign] Delivery to ${contact.phoneNumber.slice(-4)} was incomplete: ${result.reason}`);
+          }
+        } else if (job.lessonVideo) {
           await sendLessonBroadcastVideo(sock, jid, job.lessonVideo);
+          const historyText = `[Lesson video: ${job.lessonVideo.title}]`;
+          historyManager.addMessage(jid, 'agent', historyText);
+          jobState.sent += 1;
         } else {
           await sendBroadcastContent(sock, jid, job.text, job.attachments || []);
+          const historyText = [
+            job.text,
+            ...(job.attachments || []).map(attachment => `[Attachment: ${attachment.fileName}]`)
+          ].filter(Boolean).join('\n');
+          historyManager.addMessage(jid, 'agent', historyText);
+          jobState.sent += 1;
         }
-        const historyText = [
-          job.text,
-          ...(job.lessonVideo ? [`[Lesson video: ${job.lessonVideo.title}]`] : []),
-          ...(job.attachments || []).map(attachment => `[Attachment: ${attachment.fileName}]`)
-        ].filter(Boolean).join('\n');
-        historyManager.addMessage(jid, 'agent', historyText);
-        jobState.sent += 1;
       } catch (error) {
         jobState.uncertain += 1;
         console.error(`[Broadcast] Send to ${contact.phoneNumber.slice(-4)} failed; result may be uncertain:`, error.message);

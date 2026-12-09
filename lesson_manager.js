@@ -886,7 +886,7 @@ class LessonManager {
     gradeKey,
     lessonIndex = 0,
     phoneJid = null,
-    { bypassDailyLimit = false, includeIntro = true } = {}
+    { bypassDailyLimit = false, includeIntro = true, updateProgress = true } = {}
   ) {
     const gradeData = this.lessonsConfig[gradeKey];
     if (!gradeData || !gradeData.lessons || !gradeData.lessons[lessonIndex]) {
@@ -942,6 +942,8 @@ class LessonManager {
       try { historyManager.addMessage(jid, 'agent', lesson.taskMessage); } catch (e) {}
     }
 
+    if (!updateProgress) return true;
+
     // 4. Update student progress state
     const previousProgress = this.getStudent(jid, phoneJid);
     const deliveredAt = new Date().toISOString();
@@ -993,6 +995,162 @@ class LessonManager {
     this.saveProgress();
 
     return true;
+  }
+
+  async deliverLessonCampaign(
+    sock,
+    jid,
+    gradeKey,
+    lessonIds,
+    phoneJid,
+    campaignId,
+    expectedCurrentLessonId = null,
+    expectedProgressStatus = null
+  ) {
+    this.refreshLessonsConfig();
+    const gradeData = this.lessonsConfig[gradeKey];
+    const lessons = gradeData?.lessons;
+    if (!Array.isArray(lessons) || !Array.isArray(lessonIds) ||
+        lessonIds.length === 0 || !campaignId) {
+      return { status: 'skipped', reason: 'Invalid lesson campaign data.' };
+    }
+
+    const student = this.getStudent(jid, phoneJid);
+    if ((student?.currentLessonId || null) !== expectedCurrentLessonId ||
+        (student?.status || null) !== expectedProgressStatus) {
+      return { status: 'skipped', reason: 'Student progress changed after campaign preview.' };
+    }
+    if (student?.grade && student.grade !== gradeKey) {
+      return { status: 'skipped', reason: 'Student grade changed after campaign preview.' };
+    }
+    if (student?.lessonCampaign?.pendingLessonIds?.length ||
+        this.hasActiveTreasureIslandLesson(jid, phoneJid)) {
+      return { status: 'skipped', reason: 'Student already has an active lesson assignment.' };
+    }
+
+    let firstLessonIndex = 0;
+    if (student?.currentLessonId) {
+      const currentIndex = lessons.findIndex(lesson => lesson.id === student.currentLessonId);
+      if (currentIndex < 0) {
+        return { status: 'skipped', reason: 'Current lesson is outside the sequential curriculum.' };
+      }
+      firstLessonIndex = currentIndex + 1;
+    } else if (student?.completedLessonIds?.length) {
+      const completedIndexes = student.completedLessonIds
+        .map(id => lessons.findIndex(lesson => lesson.id === id))
+        .filter(index => index >= 0);
+      if (completedIndexes.length) firstLessonIndex = Math.max(...completedIndexes) + 1;
+    }
+
+    const lessonIndexes = lessonIds.map(id => lessons.findIndex(lesson => lesson.id === id));
+    if (lessonIndexes[0] !== firstLessonIndex ||
+        lessonIndexes.some((index, position) =>
+          index < 0 || (position > 0 && index !== lessonIndexes[position - 1] + 1))) {
+      return { status: 'skipped', reason: 'The selected lessons no longer match the student’s next lessons.' };
+    }
+    const selectedLessons = lessonIndexes.map(index => lessons[index]);
+    if (selectedLessons.some(lesson =>
+      !isReadySequentialLesson(lesson) || lesson.hasExercise === false)) {
+      return { status: 'skipped', reason: 'A selected lesson no longer has a complete exercise.' };
+    }
+    for (const lesson of selectedLessons) {
+      const videoPath = resolveLessonVideoPath(lesson.videoFile);
+      let stats;
+      try {
+        stats = fs.statSync(videoPath);
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          return {
+            status: 'skipped',
+            reason: `The video for ${lesson.title || lesson.id} is unavailable.`
+          };
+        }
+        throw error;
+      }
+      if (!stats.isFile() || stats.size === 0) {
+        return { status: 'skipped', reason: `The video for ${lesson.title || lesson.id} is unavailable.` };
+      }
+    }
+
+    const hadActiveLesson = this.hasActiveLesson(jid, phoneJid);
+    const sentLessonIds = [];
+    for (const [position, lessonIndex] of lessonIndexes.entries()) {
+      const delivered = await this.deliverLesson(
+        sock,
+        jid,
+        gradeKey,
+        lessonIndex,
+        phoneJid,
+        {
+          bypassDailyLimit: true,
+          includeIntro: false,
+          updateProgress: !hadActiveLesson && position === 0
+        }
+      );
+      if (!delivered) {
+        return {
+          status: sentLessonIds.length ? 'partial' : 'failed',
+          sentLessonIds,
+          reason: `Delivery of ${selectedLessons[position].title || selectedLessons[position].id} did not complete.`
+        };
+      }
+
+      sentLessonIds.push(selectedLessons[position].id);
+      const progress = this.getStudent(jid, phoneJid);
+      if (!progress) {
+        return {
+          status: 'partial',
+          sentLessonIds,
+          reason: 'Student progress could not be saved after lesson delivery.'
+        };
+      }
+
+      const pendingLessonIds = hadActiveLesson
+        ? [...sentLessonIds]
+        : sentLessonIds.slice(1);
+      if (pendingLessonIds.length) {
+        const exerciseScores = progress.exerciseScores &&
+          typeof progress.exerciseScores === 'object' &&
+          !Array.isArray(progress.exerciseScores)
+          ? { ...progress.exerciseScores }
+          : {};
+        const deliveredAtByLessonId = {
+          ...(progress.lessonCampaign?.deliveredAtByLessonId || {})
+        };
+        for (const deliveredId of sentLessonIds) {
+          const deliveredLesson = lessons.find(item => item.id === deliveredId);
+          const existingScore = exerciseScores[deliveredId];
+          if (existingScore?.taskVersion !== lessonExerciseVersion(deliveredLesson) ||
+              existingScore?.scoringPolicy !== EXERCISE_SCORING_POLICY) {
+            exerciseScores[deliveredId] = {
+              taskVersion: lessonExerciseVersion(deliveredLesson),
+              scoringPolicy: EXERCISE_SCORING_POLICY,
+              totalQuestions: deliveredLesson.answerKey.length,
+              attemptedQuestionNumbers: [],
+              correctQuestionNumbers: []
+            };
+          }
+          deliveredAtByLessonId[deliveredId] ||= new Date().toISOString();
+        }
+        progress.lessonHistory = [...new Set([
+          ...(Array.isArray(progress.lessonHistory) ? progress.lessonHistory : []),
+          ...sentLessonIds
+        ])];
+        progress.exerciseScores = exerciseScores;
+        progress.lessonCampaign = {
+          id: campaignId,
+          pendingLessonIds,
+          deliveredAtByLessonId
+        };
+      } else {
+        delete progress.lessonCampaign;
+      }
+      this.progress[jid] = progress;
+      if (phoneJid && phoneJid !== jid) this.progress[phoneJid] = progress;
+      this.saveProgress();
+    }
+
+    return { status: 'sent', sentLessonIds };
   }
 
   getLatestLessonDeliveryAt(jid, phoneJid = null) {
@@ -1120,6 +1278,25 @@ class LessonManager {
       if (nextLesson.status === 'ready') {
         const nextIndex = nextLesson.lessonIndex;
         const nextLessonConfig = this.lessonsConfig[student.grade].lessons[nextIndex];
+        const campaignPendingIds = student.lessonCampaign?.pendingLessonIds;
+        if (Array.isArray(campaignPendingIds) && campaignPendingIds.length) {
+          if (campaignPendingIds[0] === nextLessonConfig.id) {
+            campaignPendingIds.shift();
+            student.currentLessonIndex = nextIndex;
+            student.currentLessonId = nextLessonConfig.id;
+            student.status = 'awaiting_task';
+            student.deliveredAt = student.lessonCampaign.deliveredAtByLessonId?.[nextLessonConfig.id] ||
+              student.deliveredAt;
+            if (campaignPendingIds.length === 0) delete student.lessonCampaign;
+            this.saveProgress();
+            console.log(`[LessonManager] Advancing ${pushName} to pre-delivered ${nextLessonConfig.id}.`);
+          } else {
+            student.status = 'awaiting_content';
+            this.saveProgress();
+            console.error(`[LessonManager] Campaign lesson order no longer matches ${pushName}'s curriculum progress.`);
+          }
+          return true;
+        }
         student.status = 'awaiting_content';
         this.saveProgress();
         console.log(`[LessonManager] Advancing ${pushName} to ${nextLessonConfig.id} immediately...`);

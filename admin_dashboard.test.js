@@ -6167,6 +6167,262 @@ test('broadcast API queues only eligible recipients and supports stopping a queu
   }
 });
 
+test('WhatsApp lesson campaigns preview active students, queue fresh plans, and reject stale previews', async t => {
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-lesson-campaign-'));
+  t.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
+  const jid = '249123456789@s.whatsapp.net';
+  const videoFile = path.join(temporaryDirectory, 'lesson-1.mp4');
+  const lessonsFile = path.join(temporaryDirectory, 'lessons.json');
+  const lesson = {
+    id: 'lesson_1',
+    title: 'Lesson One',
+    videoFile,
+    taskMessage: 'Answer the question.',
+    answerKey: ['Correct answer']
+  };
+  fs.writeFileSync(videoFile, 'video');
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    grade_3_secondary: { name: 'Third Secondary', lessons: [lesson] }
+  }));
+  const data = {
+    history: {
+      [jid]: [{ role: 'client', text: 'Ready to learn', timestamp: Date.now() }]
+    },
+    contacts: {
+      [jid]: { name: 'Active student', isEs: true, savedInAddressBook: true }
+    },
+    progress: {
+      [jid]: { grade: 'grade_3_secondary', status: 'consulting' }
+    },
+    optedOutJids: []
+  };
+  const requestsFile = path.join(temporaryDirectory, 'broadcasts.json');
+  const stateFile = path.join(temporaryDirectory, 'broadcast-state.json');
+  const server = createAdminDashboardServer({
+    readData: () => data,
+    broadcastFiles: { requests: requestsFile, state: stateFile },
+    blockedContactsFile: path.join(temporaryDirectory, 'blocked.json'),
+    chatReadStateFile: path.join(temporaryDirectory, 'chat-read-state.json'),
+    lessonsFile,
+    lessonMediaDirectory: temporaryDirectory
+  });
+
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const optionsResponse = await fetch(`${origin}/api/admin/lesson-campaigns/options?activeDays=7`);
+    assert.equal(optionsResponse.status, 200);
+    const options = await optionsResponse.json();
+    assert.deepEqual(options.students.map(student => student.jid), [jid]);
+    assert.equal(options.grades[0].lessons[0].ready, true);
+
+    const request = (url, body) => fetch(url, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const previewUrl = `${origin}/api/admin/lesson-campaigns/preview`;
+    const previewResponse = await request(previewUrl, {
+      audience: 'selected',
+      activeDays: 7,
+      gradeKey: 'grade_3_secondary',
+      jids: [jid],
+      mode: 'selected',
+      lessonIds: ['lesson_1']
+    });
+    assert.equal(previewResponse.status, 200);
+    const preview = await previewResponse.json();
+    assert.equal(preview.total, 1);
+    assert.deepEqual(preview.plans[0].lessonIds, ['lesson_1']);
+
+    const queueUrl = `${origin}/api/admin/lesson-campaigns/queue`;
+    const queueResponse = await request(queueUrl, { previewId: preview.previewId });
+    assert.equal(queueResponse.status, 202);
+    const queued = await queueResponse.json();
+    const jobs = JSON.parse(fs.readFileSync(requestsFile, 'utf8'));
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].lessonCampaign.recipients[jid].lessonIds[0], 'lesson_1');
+    const statusResponse = await fetch(`${origin}/api/admin/lesson-campaigns`);
+    const status = await statusResponse.json();
+    assert.equal(status.jobs[0].id, queued.id);
+    assert.equal(status.jobs[0].status, 'queued');
+    const broadcastsResponse = await fetch(`${origin}/api/admin/broadcasts`);
+    assert.deepEqual((await broadcastsResponse.json()).jobs, []);
+    const cancelResponse = await request(`${origin}/api/admin/broadcasts`, {
+      action: 'cancel',
+      id: queued.id
+    });
+    assert.equal(cancelResponse.status, 200);
+    const cancelledCampaignResponse = await fetch(`${origin}/api/admin/lesson-campaigns`);
+    assert.equal((await cancelledCampaignResponse.json()).jobs[0].status, 'cancelled');
+
+    const stalePreviewResponse = await request(previewUrl, {
+      audience: 'selected',
+      activeDays: 7,
+      gradeKey: 'grade_3_secondary',
+      jids: [jid],
+      mode: 'selected',
+      lessonIds: ['lesson_1']
+    });
+    assert.equal(stalePreviewResponse.status, 200);
+    const stalePreview = await stalePreviewResponse.json();
+    data.progress[jid] = {
+      grade: 'grade_3_secondary',
+      currentLessonId: 'lesson_1',
+      status: 'awaiting_task'
+    };
+    const staleQueueResponse = await request(queueUrl, { previewId: stalePreview.previewId });
+    assert.equal(staleQueueResponse.status, 409);
+    assert.equal(JSON.parse(fs.readFileSync(requestsFile, 'utf8')).length, 1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('Telegram lesson campaigns preview private recipients and queue ordered plans', async t => {
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-telegram-lesson-campaign-'));
+  t.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
+  const lessons = Array.from({ length: 3 }, (_, index) => {
+    const videoFile = path.join(temporaryDirectory, `lesson-${index + 1}.mp4`);
+    fs.writeFileSync(videoFile, 'video');
+    return {
+      id: `lesson_${index + 1}`,
+      title: `Lesson ${index + 1}`,
+      videoFile,
+      taskMessage: `Answer question ${index + 1}.`,
+      answerKey: [`Answer ${index + 1}`]
+    };
+  });
+  const lessonsFile = path.join(temporaryDirectory, 'lessons.json');
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    grade_3_secondary: { name: 'Third Secondary', lessons }
+  }));
+  const telegramProgressFile = path.join(temporaryDirectory, 'telegram_progress.json');
+  const telegramProgress = {
+    'telegram:-100123:44': {
+      telegramChatId: '-100123',
+      telegramUserId: 44,
+      telegramPrivateChatId: '44',
+      name: 'New student',
+      grade: 'grade_3_secondary',
+      status: 'awaiting_content',
+      activityTimestamps: [new Date().toISOString()]
+    },
+    'telegram:-100123:45': {
+      telegramChatId: '-100123',
+      telegramUserId: 45,
+      telegramPrivateChatId: '45',
+      name: 'Continuing student',
+      grade: 'grade_3_secondary',
+      currentLessonId: 'lesson_1',
+      status: 'awaiting_content',
+      lastActivityAt: new Date().toISOString()
+    },
+    'telegram:-100123:46': {
+      telegramChatId: '-100123',
+      telegramUserId: 46,
+      telegramPrivateChatId: '46',
+      name: 'Busy student',
+      grade: 'grade_3_secondary',
+      currentLessonId: 'lesson_1',
+      status: 'awaiting_task',
+      lastActivityAt: new Date().toISOString()
+    }
+  };
+  fs.writeFileSync(telegramProgressFile, JSON.stringify(telegramProgress));
+  const requestsFile = path.join(temporaryDirectory, 'campaigns.json');
+  const stateFile = path.join(temporaryDirectory, 'campaign-state.json');
+  const server = createAdminDashboardServer({
+    telegramProgressFile,
+    telegramClassGroups: { '-100123': 'grade_3_secondary' },
+    telegramBlockedRecipientsFile: path.join(temporaryDirectory, 'blocked.json'),
+    telegramLessonCampaignFiles: { requests: requestsFile, state: stateFile },
+    lessonsFile,
+    lessonMediaDirectory: temporaryDirectory
+  });
+
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const optionsResponse = await fetch(
+      `${origin}/api/admin/telegram-lesson-campaigns/options?activeDays=7`
+    );
+    assert.equal(optionsResponse.status, 200);
+    const options = await optionsResponse.json();
+    assert.equal(options.students.length, 3);
+    assert.equal(options.grades[0].lessons[0].ready, true);
+
+    const request = (url, body) => fetch(url, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const previewResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/preview`,
+      {
+        audience: 'all-active',
+        activeDays: 7,
+        gradeKey: 'grade_3_secondary',
+        mode: 'next',
+        lessonCount: 2
+      }
+    );
+    assert.equal(previewResponse.status, 200);
+    const preview = await previewResponse.json();
+    assert.deepEqual(preview.plans.map(plan => plan.lessonIds), [
+      ['lesson_1', 'lesson_2'],
+      ['lesson_2', 'lesson_3']
+    ]);
+    assert.match(preview.excluded[0].reason, /exercise is already underway/);
+
+    const queueResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/queue`,
+      { previewId: preview.previewId }
+    );
+    assert.equal(queueResponse.status, 202);
+    const queued = await queueResponse.json();
+    const jobs = JSON.parse(fs.readFileSync(requestsFile, 'utf8'));
+    assert.deepEqual(jobs[0].recipients.map(plan => plan.privateChatId), ['44', '45']);
+    const statusResponse = await fetch(`${origin}/api/admin/telegram-lesson-campaigns`);
+    const status = await statusResponse.json();
+    assert.equal(status.jobs[0].id, queued.id);
+    assert.equal(status.jobs[0].status, 'queued');
+
+    const stalePreviewResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/preview`,
+      {
+        audience: 'selected',
+        activeDays: 7,
+        gradeKey: 'grade_3_secondary',
+        jids: ['telegram:-100123:44'],
+        mode: 'next',
+        lessonCount: 1
+      }
+    );
+    assert.equal(stalePreviewResponse.status, 200);
+    const stalePreview = await stalePreviewResponse.json();
+    telegramProgress['telegram:-100123:44'].currentLessonId = 'lesson_1';
+    fs.writeFileSync(telegramProgressFile, JSON.stringify(telegramProgress));
+    const staleQueueResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/queue`,
+      { previewId: stalePreview.previewId }
+    );
+    assert.equal(staleQueueResponse.status, 409);
+
+    const cancelResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/cancel`,
+      { id: queued.id }
+    );
+    assert.equal(cancelResponse.status, 200);
+    const cancelledStatus = await fetch(`${origin}/api/admin/telegram-lesson-campaigns`);
+    assert.equal((await cancelledStatus.json()).jobs[0].status, 'cancelled');
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('Telegram payment reminders use and refresh the current unpaid-student audience', async t => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-telegram-payment-reminders-'));
   t.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));

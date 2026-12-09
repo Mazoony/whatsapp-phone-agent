@@ -151,6 +151,174 @@ test('a correct submission immediately delivers the next numbered lesson', async
   }
 });
 
+test('lesson campaigns send the batch now while keeping the first task active', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-campaign-content-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const gradeKey = 'grade_3_secondary';
+  const jid = 'lesson-campaign-delivery-test@s.whatsapp.net';
+  const originalGrade = lessonManager.lessonsConfig[gradeKey];
+  const originalProgress = lessonManager.progress[jid];
+  const originalSaveProgress = lessonManager.saveProgress;
+  const originalDeliverLesson = lessonManager.deliverLesson;
+  const originalAddMessage = historyManager.addMessage;
+  const lessons = Array.from({ length: 3 }, (_, index) => {
+    const videoFile = path.join(directory, `lesson-${index + 1}.mp4`);
+    fs.writeFileSync(videoFile, Buffer.from('video'));
+    return {
+      id: `lesson_${index + 1}`,
+      title: `Lesson ${index + 1}`,
+      videoFile,
+      taskMessage: `Task ${index + 1}`,
+      answerKey: [`Answer ${index + 1}`]
+    };
+  });
+  const sent = [];
+  lessonManager.lessonsConfig[gradeKey] = {
+    ...originalGrade,
+    lessons
+  };
+  lessonManager.progress[jid] = { grade: gradeKey, status: 'consulting' };
+  lessonManager.saveProgress = () => {};
+  historyManager.addMessage = () => {};
+  lessonManager.deliverLesson = async (_sock, targetJid, _grade, lessonIndex, _phone, options) => {
+    sent.push({ targetJid, lessonIndex, updateProgress: options.updateProgress });
+    if (options.updateProgress) {
+      lessonManager.progress[targetJid] = {
+        ...lessonManager.progress[targetJid],
+        grade: gradeKey,
+        currentLessonIndex: lessonIndex,
+        currentLessonId: lessons[lessonIndex].id,
+        status: 'awaiting_task'
+      };
+    }
+    return true;
+  };
+
+  try {
+    const result = await lessonManager.deliverLessonCampaign(
+      { sendMessage: async () => {} },
+      jid,
+      gradeKey,
+      ['lesson_1', 'lesson_2', 'lesson_3'],
+      null,
+      'campaign-test',
+      null,
+      'consulting'
+    );
+
+    assert.equal(result.status, 'sent');
+    assert.deepEqual(sent.map(item => item.lessonIndex), [0, 1, 2]);
+    assert.deepEqual(sent.map(item => item.updateProgress), [true, false, false]);
+    assert.equal(lessonManager.progress[jid].currentLessonId, 'lesson_1');
+    assert.deepEqual(
+      lessonManager.progress[jid].lessonCampaign.pendingLessonIds,
+      ['lesson_2', 'lesson_3']
+    );
+    assert.deepEqual(lessonManager.progress[jid].lessonHistory, [
+      'lesson_1', 'lesson_2', 'lesson_3'
+    ]);
+  } finally {
+    lessonManager.lessonsConfig[gradeKey] = originalGrade;
+    if (originalProgress === undefined) delete lessonManager.progress[jid];
+    else lessonManager.progress[jid] = originalProgress;
+    lessonManager.saveProgress = originalSaveProgress;
+    lessonManager.deliverLesson = originalDeliverLesson;
+    historyManager.addMessage = originalAddMessage;
+  }
+});
+
+test('completing a campaign task activates the next pre-delivered lesson without resending it', async () => {
+  const jid = 'lesson-campaign-progression-test@s.whatsapp.net';
+  const lesson = lessonManager.lessonsConfig.grade_3_secondary.lessons[0];
+  const allQuestionNumbers = lesson.answerKey.map((_, index) => index + 1);
+  const originalProgress = lessonManager.progress[jid];
+  const originalSaveProgress = lessonManager.saveProgress;
+  const originalAddMessage = historyManager.addMessage;
+  const originalDeliverLesson = lessonManager.deliverLesson;
+  const originalTypingWordsPerMinute = config.typingWordsPerMinute;
+  const previousKeys = [...config.geminiApiKeys];
+  const previousFetch = globalThis.fetch;
+  const sentMessages = [];
+  lessonManager.progress[jid] = {
+    grade: 'grade_3_secondary',
+    currentLessonIndex: 0,
+    currentLessonId: lesson.id,
+    exerciseScores: {
+      [lesson.id]: {
+        taskVersion: JSON.stringify([lesson.taskMessage, lesson.answerKey]),
+        scoringPolicy: 'first_attempt',
+        totalQuestions: lesson.answerKey.length,
+        attemptedQuestionNumbers: [],
+        correctQuestionNumbers: []
+      }
+    },
+    lessonCampaign: {
+      id: 'campaign-progression-test',
+      pendingLessonIds: ['lesson_2', 'lesson_3'],
+      deliveredAtByLessonId: {
+        lesson_2: '2026-12-09T12:00:00.000Z',
+        lesson_3: '2026-12-09T12:00:00.000Z'
+      }
+    },
+    status: 'awaiting_task',
+    deliveredAt: '2026-12-09T12:00:00.000Z'
+  };
+  lessonManager.saveProgress = () => {};
+  historyManager.addMessage = () => {};
+  lessonManager.deliverLesson = async () => {
+    throw new Error('Pre-delivered campaign lessons must not be sent again.');
+  };
+  config.typingWordsPerMinute = 1_000_000;
+  config.geminiApiKeys.splice(0, config.geminiApiKeys.length);
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      message: {
+        content: JSON.stringify({
+          isTaskSubmission: true,
+          allCorrect: true,
+          answeredQuestionNumbers: allQuestionNumbers,
+          correctQuestionNumbers: allQuestionNumbers,
+          uncertainQuestionNumbers: [],
+          incorrectAnswers: []
+        })
+      }
+    })
+  });
+
+  try {
+    const sock = {
+      sendMessage: async (_jid, message) => sentMessages.push(message),
+      sendPresenceUpdate: async () => {}
+    };
+    assert.equal(await lessonManager.handleTaskSubmission(
+      sock,
+      jid,
+      'My answers are correct.',
+      'Student',
+      null
+    ), true);
+
+    assert.equal(lessonManager.progress[jid].currentLessonId, 'lesson_2');
+    assert.equal(lessonManager.progress[jid].status, 'awaiting_task');
+    assert.deepEqual(lessonManager.progress[jid].lessonCampaign.pendingLessonIds, ['lesson_3']);
+    assert.deepEqual(lessonManager.progress[jid].completedLessonIds, ['lesson_1']);
+    assert.deepEqual(
+      sentMessages.map(message => message.text || (message.video ? 'video' : '')),
+      ['صحيح، ممتاز.']
+    );
+  } finally {
+    if (originalProgress) lessonManager.progress[jid] = originalProgress;
+    else delete lessonManager.progress[jid];
+    lessonManager.saveProgress = originalSaveProgress;
+    historyManager.addMessage = originalAddMessage;
+    lessonManager.deliverLesson = originalDeliverLesson;
+    config.typingWordsPerMinute = originalTypingWordsPerMinute;
+    config.geminiApiKeys.splice(0, config.geminiApiKeys.length, ...previousKeys);
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test('a WhatsApp retry cannot change the first-attempt exercise score', async () => {
   const jid = 'first-attempt-score-retry-test@s.whatsapp.net';
   const lesson = lessonManager.lessonsConfig.grade_3_secondary.lessons[0];

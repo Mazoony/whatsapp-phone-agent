@@ -27,6 +27,8 @@ TELEGRAM_CLASS_GROUPS={"-1001234567890":"grade_2_secondary"}
 
 In a configured lessons group, `/lesson` privately sends the student the available course tracks. The student must start the bot in a private chat first, then choose `/grammar`, `/spine`, or `/literature` there. `/grammar` in the group still starts the grammar lesson directly.
 
+The Telegram dashboard's **Lesson campaigns** section can send one or several consecutive grammar lessons to active students' private chats. Choose a grade, an activity window, recipients, and either a specific lesson sequence or each student's next lessons. Preview each recipient's assignment and exclusions before confirming. Campaign materials are sent together, while exercises remain assigned and graded in order; students must finish the current campaign exercise before navigating to another lesson.
+
 Telegram gender personalization uses local records only. Manually confirmed genders and explicit student self-descriptions can inform an exact normalized first-name match; conflicting records remain unidentified. Per-student manual settings take precedence, and names are not sent to an external service.
 
 For sending Telegram announcements from a personal account, configure `TELEGRAM_CLIENT_API_ID` and `TELEGRAM_CLIENT_API_HASH`, then start the separate sender described below.

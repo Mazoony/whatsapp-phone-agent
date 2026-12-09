@@ -114,6 +114,16 @@ import {
   validateBroadcastRequest
 } from './broadcast_utils.js';
 import {
+  MAX_LESSON_CAMPAIGN_LESSONS,
+  MAX_LESSON_CAMPAIGN_RECIPIENTS,
+  resolveLessonCampaignPlans
+} from './whatsapp_lesson_campaigns.js';
+import {
+  MAX_TELEGRAM_LESSON_CAMPAIGN_LESSONS,
+  MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS,
+  resolveTelegramLessonCampaignPlans
+} from './telegram_lesson_campaigns.js';
+import {
   createStudentWorkbookManager,
   STUDENT_WORKBOOK_FILE,
   STUDENT_WORKBOOK_SOURCE_FILES
@@ -183,6 +193,8 @@ const BROADCAST_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'broadcast_requests.
 const BROADCAST_STATE_FILE = path.join(ROOT_DIR, 'data', 'broadcast_state.json');
 const TELEGRAM_USER_BROADCAST_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'telegram_user_broadcasts.json');
 const TELEGRAM_USER_BROADCAST_STATE_FILE = path.join(ROOT_DIR, 'data', 'telegram_user_broadcast_state.json');
+const TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'telegram_lesson_campaigns.json');
+const TELEGRAM_LESSON_CAMPAIGN_STATE_FILE = path.join(ROOT_DIR, 'data', 'telegram_lesson_campaign_state.json');
 const MESSAGE_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'message_requests.json');
 const DASHBOARD_DATA_SOURCE_FILES = [
   HISTORY_FILE,
@@ -3387,6 +3399,10 @@ export function createAdminDashboardServer({
     requests: TELEGRAM_USER_BROADCAST_REQUESTS_FILE,
     state: TELEGRAM_USER_BROADCAST_STATE_FILE
   },
+  telegramLessonCampaignFiles = {
+    requests: TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE,
+    state: TELEGRAM_LESSON_CAMPAIGN_STATE_FILE
+  },
   generateAnswerKey = generateLessonAnswerKey,
   whatsappLessonSkipRequestsFile = WHATSAPP_LESSON_SKIP_REQUESTS_FILE,
   telegramLessonSkipRequestsFile = TELEGRAM_LESSON_SKIP_REQUESTS_FILE
@@ -3637,6 +3653,321 @@ export function createAdminDashboardServer({
       paymentLabels: paymentLabels.list()
     };
     return cachedDashboardData;
+  };
+  const lessonCampaignPreviews = new Map();
+  const pruneLessonCampaignPreviews = now => {
+    for (const [token, preview] of lessonCampaignPreviews) {
+      if (preview.expiresAt <= now) lessonCampaignPreviews.delete(token);
+    }
+  };
+  const getLessonCampaignCatalog = () => {
+    const lessonsConfig = readJsonFile(lessonsFile);
+    const mediaRoot = fs.realpathSync(lessonMediaDirectory);
+    const byGrade = {};
+    for (const [gradeKey, grade] of Object.entries(lessonsConfig)) {
+      byGrade[gradeKey] = (Array.isArray(grade.lessons) ? grade.lessons : []).map((lesson, lessonIndex) => {
+        let videoExists = false;
+        if (typeof lesson.videoFile === 'string' && lesson.videoFile.trim()) {
+          const candidatePath = path.resolve(ROOT_DIR, lesson.videoFile);
+          const relativePath = path.relative(mediaRoot, candidatePath);
+          if (relativePath && !relativePath.startsWith('..') && !path.isAbsolute(relativePath)) {
+            try {
+              const videoPath = fs.realpathSync(candidatePath);
+              const realRelativePath = path.relative(mediaRoot, videoPath);
+              const stats = fs.statSync(videoPath);
+              videoExists = Boolean(realRelativePath) &&
+                !realRelativePath.startsWith('..') &&
+                !path.isAbsolute(realRelativePath) &&
+                stats.isFile() &&
+                stats.size > 0;
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+          }
+        }
+        return {
+          id: lesson.id,
+          title: lesson.title || lesson.id,
+          lessonIndex,
+          ready: lesson.hasExercise !== false &&
+            typeof lesson.taskMessage === 'string' &&
+            Boolean(lesson.taskMessage.trim()) &&
+            Array.isArray(lesson.answerKey) &&
+            lesson.answerKey.length > 0 &&
+            videoExists
+        };
+      });
+    }
+    return { lessonsConfig, byGrade };
+  };
+  const getActiveLessonCampaignStudents = (data, activeDays, now) => {
+    if (!Number.isInteger(activeDays) || activeDays < 1 || activeDays > 365) {
+      throw new Error('Active days must be a whole number from 1 to 365.');
+    }
+    const readState = chatReadState.ensureInitialized(data.history || {});
+    const eligible = listEligibleBroadcastContacts(
+      data,
+      data.optedOutJids || [],
+      '',
+      0,
+      5000,
+      { recipientType: 'es', readState }
+    );
+    if (eligible.total > eligible.limit) {
+      throw new Error('More than 5,000 active contacts are available. Narrow the audience before continuing.');
+    }
+
+    const cutoff = now - activeDays * 24 * 60 * 60 * 1000;
+    const progressByPhone = new Map();
+    for (const [progressJid, progress] of Object.entries(data.progress || {})) {
+      const contact = data.contacts?.[progressJid] || {};
+      const phoneJid = getPhoneJid(
+        progressJid,
+        progress?.phoneJid,
+        contact.phoneJid,
+        contact.jid
+      );
+      if (phoneJid && (!progressByPhone.has(phoneJid) ||
+          (!progressByPhone.get(phoneJid).grade && progress.grade))) {
+        progressByPhone.set(phoneJid, progress);
+      }
+    }
+
+    return eligible.contacts
+      .filter(contact => {
+        const lastIncomingAt = Number(contact.lastIncomingAt);
+        return Number.isFinite(lastIncomingAt) &&
+          lastIncomingAt >= cutoff &&
+          lastIncomingAt <= now;
+      })
+      .map(contact => {
+        const progress = progressByPhone.get(contact.jid) || {};
+        return {
+          jid: contact.jid,
+          phoneNumber: contact.phoneNumber,
+          name: contact.name,
+          gradeKey: progress.grade || config.defaultStudentGrade,
+          progress,
+          lastIncomingAt: Number(contact.lastIncomingAt)
+        };
+      });
+  };
+  const buildLessonCampaignPreview = (input, now = Date.now()) => {
+    const {
+      audience,
+      activeDays,
+      gradeKey,
+      jids = [],
+      mode,
+      lessonIds,
+      lessonCount
+    } = input || {};
+    if (audience !== 'all-active' && audience !== 'selected') {
+      throw new Error('Choose all active students or selected students.');
+    }
+    const data = readDataWithBlockedContacts();
+    const activeStudents = getActiveLessonCampaignStudents(data, activeDays, now);
+    const gradeStudents = activeStudents.filter(student => student.gradeKey === gradeKey);
+    let students;
+    if (audience === 'all-active') {
+      students = gradeStudents;
+    } else {
+      if (!Array.isArray(jids) || jids.length === 0 ||
+          jids.length > MAX_LESSON_CAMPAIGN_RECIPIENTS ||
+          new Set(jids).size !== jids.length) {
+        throw new Error(`Select between 1 and ${MAX_LESSON_CAMPAIGN_RECIPIENTS} unique active students.`);
+      }
+      const byJid = new Map(gradeStudents.map(student => [student.jid, student]));
+      if (jids.some(jid => !byJid.has(jid))) {
+        throw new Error('Some selected students are no longer active or eligible. Refresh and select again.');
+      }
+      students = jids.map(jid => byJid.get(jid));
+    }
+    if (students.length > MAX_LESSON_CAMPAIGN_RECIPIENTS) {
+      throw new Error(`A campaign can include up to ${MAX_LESSON_CAMPAIGN_RECIPIENTS} students. Select a smaller audience.`);
+    }
+
+    const catalog = getLessonCampaignCatalog();
+    const result = resolveLessonCampaignPlans({
+      students,
+      gradeKey,
+      lessonsByGrade: catalog.byGrade,
+      mode,
+      lessonIds,
+      lessonCount
+    });
+    const titlesById = new Map((catalog.byGrade[gradeKey] || [])
+      .map(lesson => [lesson.id, lesson.title]));
+    const plans = result.plans.map(plan => ({
+      ...plan,
+      lessonTitles: plan.lessonIds.map(id => titlesById.get(id) || id)
+    }));
+    return {
+      data,
+      plans,
+      excluded: result.excluded,
+      candidateCount: students.length,
+      catalog
+    };
+  };
+  const telegramLessonCampaignPreviews = new Map();
+  const pruneTelegramLessonCampaignPreviews = now => {
+    for (const [token, preview] of telegramLessonCampaignPreviews) {
+      if (preview.expiresAt <= now) telegramLessonCampaignPreviews.delete(token);
+    }
+  };
+  const getTelegramLessonCampaignCatalog = () => {
+    const lessonsConfig = readJsonFile(lessonsFile);
+    const mediaRoot = fs.realpathSync(lessonMediaDirectory);
+    const byGrade = {};
+    for (const [gradeKey, grade] of Object.entries(lessonsConfig)) {
+      byGrade[gradeKey] = (Array.isArray(grade.lessons) ? grade.lessons : []).map(lesson => {
+        let videoReady = false;
+        if (typeof lesson.videoFile === 'string' && lesson.videoFile.trim()) {
+          const candidatePath = path.resolve(ROOT_DIR, lesson.videoFile);
+          const candidateRelativePath = path.relative(mediaRoot, candidatePath);
+          if (candidateRelativePath &&
+              !candidateRelativePath.startsWith('..') &&
+              !path.isAbsolute(candidateRelativePath)) {
+            try {
+              const videoPath = fs.realpathSync(candidatePath);
+              const relativePath = path.relative(mediaRoot, videoPath);
+              const stats = fs.statSync(videoPath);
+              videoReady = Boolean(relativePath) &&
+                !relativePath.startsWith('..') &&
+                !path.isAbsolute(relativePath) &&
+                stats.isFile() &&
+                stats.size > 0 &&
+                stats.size <= 50 * 1024 * 1024;
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+          }
+        }
+        return {
+          id: lesson.id,
+          title: lesson.title || lesson.id,
+          ready: lesson.hasExercise !== false &&
+            typeof lesson.taskMessage === 'string' &&
+            Boolean(lesson.taskMessage.trim()) &&
+            Array.isArray(lesson.answerKey) &&
+            lesson.answerKey.length > 0 &&
+            videoReady
+        };
+      });
+    }
+    return { lessonsConfig, byGrade };
+  };
+  const getActiveTelegramLessonCampaignStudents = (activeDays, now) => {
+    if (!Number.isInteger(activeDays) || activeDays < 1 || activeDays > 365) {
+      throw new Error('Active days must be a whole number from 1 to 365.');
+    }
+    const telegramProgress = readJsonFileOr(telegramProgressFile, {});
+    if (!telegramProgress || typeof telegramProgress !== 'object' ||
+        Array.isArray(telegramProgress)) {
+      throw new Error('Invalid Telegram student progress.');
+    }
+    const cutoff = now - activeDays * 24 * 60 * 60 * 1000;
+    const activeStudents = Object.entries(telegramProgress).flatMap(([jid, progress]) => {
+      const match = /^telegram:(-?\d+):(\d+)$/.exec(jid);
+      if (!match || !progress || typeof progress !== 'object' || Array.isArray(progress) ||
+          String(progress.telegramChatId ?? '') !== match[1] ||
+          String(progress.telegramUserId ?? '') !== match[2]) return [];
+      const timestamps = [
+        progress.lastActivityAt,
+        ...(Array.isArray(progress.activityTimestamps) ? progress.activityTimestamps : [])
+      ].map(value => Date.parse(value || '')).filter(Number.isFinite);
+      const lastIncomingAt = timestamps.length ? Math.max(...timestamps) : null;
+      if (lastIncomingAt === null || lastIncomingAt < cutoff || lastIncomingAt > now) return [];
+      const gradeKey = progress.grade ||
+        telegramClassGroups[match[1]] ||
+        (String(telegramGroupId || '') === match[1] ? config.defaultStudentGrade : '') ||
+        config.defaultStudentGrade;
+      const privateChatId = typeof progress.telegramPrivateChatId === 'string' ||
+        typeof progress.telegramPrivateChatId === 'number'
+        ? String(progress.telegramPrivateChatId).trim()
+        : '';
+      return [{
+        jid,
+        name: progress.name ||
+          (progress.telegramUsername ? `@${progress.telegramUsername}` : `Telegram user ${match[2]}`),
+        gradeKey,
+        privateChatId: /^\d+$/.test(privateChatId) ? privateChatId : '',
+        botBlocked: isTelegramPrivateChatBlocked(privateChatId, telegramBlockedRecipientsFile),
+        progress,
+        lastIncomingAt
+      }];
+    });
+    const studentsByUserId = new Map();
+    for (const student of activeStudents) {
+      const userId = student.jid.split(':').at(-1);
+      const previous = studentsByUserId.get(userId);
+      if (!previous || student.lastIncomingAt > previous.lastIncomingAt) {
+        studentsByUserId.set(userId, student);
+      }
+    }
+    return [...studentsByUserId.values()];
+  };
+  const buildTelegramLessonCampaignPreview = (input, now = Date.now()) => {
+    const {
+      audience,
+      activeDays,
+      gradeKey,
+      jids = [],
+      mode,
+      lessonIds,
+      lessonCount
+    } = input || {};
+    if (audience !== 'all-active' && audience !== 'selected') {
+      throw new Error('Choose all active students or selected students.');
+    }
+    const activeStudents = getActiveTelegramLessonCampaignStudents(activeDays, now);
+    const gradeStudents = activeStudents.filter(student => student.gradeKey === gradeKey);
+    let students;
+    if (audience === 'all-active') {
+      students = gradeStudents;
+    } else {
+      if (!Array.isArray(jids) || jids.length === 0 ||
+          jids.length > MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS ||
+          jids.some(jid => typeof jid !== 'string') ||
+          new Set(jids).size !== jids.length) {
+        throw new Error(
+          `Select between 1 and ${MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS} unique active students.`
+        );
+      }
+      const byJid = new Map(gradeStudents.map(student => [student.jid, student]));
+      if (jids.some(jid => !byJid.has(jid))) {
+        throw new Error('Some selected students are no longer active. Refresh and select again.');
+      }
+      students = jids.map(jid => byJid.get(jid));
+    }
+    if (students.length > MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS) {
+      throw new Error(
+        `A campaign can include up to ${MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS} students. Narrow the audience.`
+      );
+    }
+
+    const catalog = getTelegramLessonCampaignCatalog();
+    const result = resolveTelegramLessonCampaignPlans({
+      students,
+      gradeKey,
+      lessonsByGrade: catalog.byGrade,
+      mode,
+      lessonIds,
+      lessonCount
+    });
+    const titlesById = new Map((catalog.byGrade[gradeKey] || [])
+      .map(lesson => [lesson.id, lesson.title]));
+    const plans = result.plans.map(plan => ({
+      ...plan,
+      lessonTitles: plan.lessonIds.map(id => titlesById.get(id) || id)
+    }));
+    return {
+      plans,
+      excluded: result.excluded,
+      candidateCount: students.length,
+      catalog
+    };
   };
   const getTelegramProgressSnapshot = (
     timeZone,
@@ -6027,6 +6358,426 @@ export function createAdminDashboardServer({
       return;
     }
 
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/lesson-campaigns/options') {
+      try {
+        const now = Date.now();
+        const activeDays = Number.parseInt(requestUrl.searchParams.get('activeDays') || '7', 10);
+        const data = readDataWithBlockedContacts();
+        const students = getActiveLessonCampaignStudents(data, activeDays, now)
+          .map(({ jid, name, gradeKey, progress, lastIncomingAt }) => ({
+            jid,
+            name,
+            gradeKey,
+            currentLessonId: progress.currentLessonId || null,
+            status: progress.status || null,
+            hasPendingCampaign: Boolean(progress.lessonCampaign?.pendingLessonIds?.length),
+            lastIncomingAt
+          }));
+        const catalog = getLessonCampaignCatalog();
+        const grades = Object.entries(catalog.lessonsConfig).map(([gradeKey, grade]) => ({
+          gradeKey,
+          gradeName: grade.name || gradeKey,
+          lessons: (catalog.byGrade[gradeKey] || []).map(lesson => ({
+            id: lesson.id,
+            title: lesson.title,
+            lessonIndex: lesson.lessonIndex,
+            ready: lesson.ready
+          }))
+        }));
+        sendJson(res, 200, {
+          activeDays,
+          students,
+          grades,
+          maxLessons: MAX_LESSON_CAMPAIGN_LESSONS,
+          maxRecipients: MAX_LESSON_CAMPAIGN_RECIPIENTS
+        });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not load lesson campaign options:', error.message);
+        sendJson(res, 400, { error: error.message });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/lesson-campaigns/preview') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Lesson campaigns can only be previewed from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        const now = Date.now();
+        const preview = buildLessonCampaignPreview(body, now);
+        if (preview.plans.length === 0) {
+          sendJson(res, 409, {
+            error: 'No selected students are ready for this campaign. Review the exclusions and student progress.'
+          });
+          return;
+        }
+        pruneLessonCampaignPreviews(now);
+        const previewId = randomUUID();
+        lessonCampaignPreviews.set(previewId, {
+          input: body,
+          plans: preview.plans,
+          excluded: preview.excluded,
+          candidateCount: preview.candidateCount,
+          lessonsSnapshot: JSON.stringify(
+            preview.catalog.lessonsConfig[body.gradeKey]?.lessons || []
+          ),
+          expiresAt: now + 5 * 60 * 1000
+        });
+        sendJson(res, 200, {
+          previewId,
+          total: preview.plans.length,
+          candidateCount: preview.candidateCount,
+          excluded: preview.excluded,
+          plans: preview.plans,
+          lessonTitles: [...new Set(preview.plans.flatMap(plan => plan.lessonTitles))]
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not preview lesson campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/lesson-campaigns/queue') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Lesson campaigns can only be queued from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (typeof body.previewId !== 'string') {
+          sendJson(res, 400, { error: 'Preview the lesson campaign before queuing it.' });
+          return;
+        }
+        const now = Date.now();
+        pruneLessonCampaignPreviews(now);
+        const preview = lessonCampaignPreviews.get(body.previewId);
+        if (!preview) {
+          sendJson(res, 409, { error: 'This campaign preview expired. Preview it again before confirming.' });
+          return;
+        }
+        const fresh = buildLessonCampaignPreview(preview.input, now);
+        const freshSnapshot = JSON.stringify(
+          fresh.catalog.lessonsConfig[preview.input.gradeKey]?.lessons || []
+        );
+        if (JSON.stringify(fresh.plans) !== JSON.stringify(preview.plans) ||
+            JSON.stringify(fresh.excluded) !== JSON.stringify(preview.excluded) ||
+            fresh.candidateCount !== preview.candidateCount ||
+            freshSnapshot !== preview.lessonsSnapshot) {
+          lessonCampaignPreviews.delete(body.previewId);
+          sendJson(res, 409, {
+            error: 'Student activity, progress, or lesson content changed after preview. Review a new preview before queuing.'
+          });
+          return;
+        }
+
+        const requests = readJsonFileOr(broadcastFiles.requests, []);
+        if (!Array.isArray(requests)) throw new Error('Invalid WhatsApp broadcast request queue.');
+        const id = randomUUID();
+        const recipients = Object.fromEntries(preview.plans.map(plan => [
+          plan.jid,
+          {
+            gradeKey: plan.gradeKey,
+            lessonIds: plan.lessonIds,
+            expectedCurrentLessonId: plan.expectedCurrentLessonId,
+            expectedProgressStatus: plan.expectedProgressStatus
+          }
+        ]));
+        const job = {
+          id,
+          text: '',
+          attachments: [],
+          jids: preview.plans.map(plan => plan.jid),
+          recipientType: 'es',
+          lessonCampaign: {
+            gradeKey: preview.input.gradeKey,
+            mode: preview.input.mode,
+            lessonTitles: [...new Set(preview.plans.flatMap(plan => plan.lessonTitles))],
+            recipients
+          },
+          createdAt: new Date(now).toISOString(),
+          cancelled: false
+        };
+        requests.push(job);
+        fs.mkdirSync(path.dirname(broadcastFiles.requests), { recursive: true });
+        writeJsonFile(broadcastFiles.requests, requests);
+        lessonCampaignPreviews.delete(body.previewId);
+        scheduleChange(path.basename(broadcastFiles.requests));
+        sendJson(res, 202, {
+          id,
+          status: 'queued',
+          total: job.jids.length,
+          createdAt: job.createdAt
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not queue lesson campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/lesson-campaigns') {
+      try {
+        const requests = readJsonFileOr(broadcastFiles.requests, []);
+        const state = readJsonFileOr(broadcastFiles.state, { jobs: {} });
+        const jobs = requests.filter(request => request.lessonCampaign)
+          .slice(-20)
+          .reverse()
+          .map(request => {
+            const jobState = state.jobs?.[request.id] || {
+              status: request.cancelled ? 'cancelled' : 'queued',
+              total: request.jids.length,
+              sent: 0,
+              skipped: 0,
+              uncertain: 0
+            };
+            return {
+              id: request.id,
+              status: request.cancelled && jobState.status === 'running'
+                ? 'cancellation_requested'
+                : jobState.status,
+              total: jobState.total,
+              sent: jobState.sent,
+              skipped: jobState.skipped,
+              uncertain: jobState.uncertain,
+              lessonTitles: request.lessonCampaign.lessonTitles || [],
+              createdAt: request.createdAt,
+              completedAt: jobState.completedAt || null
+            };
+          });
+        sendJson(res, 200, { jobs });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not load lesson campaigns:', error.message);
+        sendJson(res, 500, { error: 'Could not load lesson campaign status.' });
+      }
+      return;
+    }
+
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaigns/options') {
+      try {
+        const now = Date.now();
+        const activeDays = Number.parseInt(requestUrl.searchParams.get('activeDays') || '7', 10);
+        const students = getActiveTelegramLessonCampaignStudents(activeDays, now)
+          .map(({ jid, name, gradeKey, progress, privateChatId, botBlocked, lastIncomingAt }) => ({
+            jid,
+            name,
+            gradeKey,
+            currentLessonId: progress.currentLessonId || null,
+            status: progress.status || null,
+            hasPendingCampaign: Boolean(progress.telegramLessonCampaign?.pendingLessonIds?.length),
+            hasPrivateChat: Boolean(privateChatId),
+            botBlocked,
+            lastIncomingAt
+          }));
+        const catalog = getTelegramLessonCampaignCatalog();
+        const grades = Object.entries(catalog.lessonsConfig).map(([gradeKey, grade]) => ({
+          gradeKey,
+          gradeName: grade.name || gradeKey,
+          lessons: (catalog.byGrade[gradeKey] || []).map((lesson, lessonIndex) => ({
+            ...lesson,
+            lessonIndex
+          }))
+        }));
+        sendJson(res, 200, {
+          activeDays,
+          students,
+          grades,
+          maxLessons: MAX_TELEGRAM_LESSON_CAMPAIGN_LESSONS,
+          maxRecipients: MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS
+        });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not load Telegram lesson campaign options:', error.message);
+        sendJson(res, 400, { error: error.message });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaigns/preview') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Telegram lesson campaigns can only be previewed from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        const now = Date.now();
+        const preview = buildTelegramLessonCampaignPreview(body, now);
+        pruneTelegramLessonCampaignPreviews(now);
+        const previewId = randomUUID();
+        telegramLessonCampaignPreviews.set(previewId, {
+          input: body,
+          plans: preview.plans,
+          excluded: preview.excluded,
+          candidateCount: preview.candidateCount,
+          lessonsSnapshot: JSON.stringify(
+            preview.catalog.lessonsConfig[body.gradeKey]?.lessons || []
+          ),
+          expiresAt: now + 5 * 60 * 1000
+        });
+        sendJson(res, 200, {
+          previewId,
+          total: preview.plans.length,
+          candidateCount: preview.candidateCount,
+          excluded: preview.excluded,
+          plans: preview.plans,
+          canQueue: preview.plans.length > 0,
+          lessonTitles: [...new Set(preview.plans.flatMap(plan => plan.lessonTitles))]
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not preview Telegram lesson campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaigns/queue') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Telegram lesson campaigns can only be queued from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (typeof body.previewId !== 'string') {
+          sendJson(res, 400, { error: 'Preview the Telegram lesson campaign before queuing it.' });
+          return;
+        }
+        const now = Date.now();
+        pruneTelegramLessonCampaignPreviews(now);
+        const preview = telegramLessonCampaignPreviews.get(body.previewId);
+        if (!preview) {
+          sendJson(res, 409, { error: 'This campaign preview expired. Preview it again before confirming.' });
+          return;
+        }
+        const fresh = buildTelegramLessonCampaignPreview(preview.input, now);
+        const freshSnapshot = JSON.stringify(
+          fresh.catalog.lessonsConfig[preview.input.gradeKey]?.lessons || []
+        );
+        if (JSON.stringify(fresh.plans) !== JSON.stringify(preview.plans) ||
+            JSON.stringify(fresh.excluded) !== JSON.stringify(preview.excluded) ||
+            fresh.candidateCount !== preview.candidateCount ||
+            freshSnapshot !== preview.lessonsSnapshot) {
+          telegramLessonCampaignPreviews.delete(body.previewId);
+          sendJson(res, 409, {
+            error: 'Student activity, progress, or lesson content changed after preview. Review a new preview before queuing.'
+          });
+          return;
+        }
+
+        const requests = readJsonFileOr(telegramLessonCampaignFiles.requests, []);
+        if (!Array.isArray(requests)) throw new Error('Invalid Telegram lesson campaign queue.');
+        const id = randomUUID();
+        const job = {
+          id,
+          telegramLessonCampaign: {
+            gradeKey: preview.input.gradeKey,
+            mode: preview.input.mode,
+            lessonTitles: [...new Set(preview.plans.flatMap(plan => plan.lessonTitles))]
+          },
+          recipients: preview.plans,
+          createdAt: new Date(now).toISOString(),
+          cancelled: false
+        };
+        requests.push(job);
+        fs.mkdirSync(path.dirname(telegramLessonCampaignFiles.requests), { recursive: true });
+        writeJsonFile(telegramLessonCampaignFiles.requests, requests);
+        telegramLessonCampaignPreviews.delete(body.previewId);
+        scheduleChange(path.basename(telegramLessonCampaignFiles.requests));
+        sendJson(res, 202, {
+          id,
+          status: 'queued',
+          total: job.recipients.length,
+          createdAt: job.createdAt
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not queue Telegram lesson campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaigns') {
+      try {
+        const requests = readJsonFileOr(telegramLessonCampaignFiles.requests, []);
+        const state = readJsonFileOr(telegramLessonCampaignFiles.state, { jobs: {} });
+        const jobs = requests.filter(request => request.telegramLessonCampaign)
+          .slice(-20)
+          .reverse()
+          .map(request => {
+            const jobState = state.jobs?.[request.id] || {
+              status: request.cancelled ? 'cancelled' : 'queued',
+              total: request.recipients.length,
+              sent: 0,
+              skipped: 0,
+              uncertain: 0,
+              failed: 0,
+              recipientResults: []
+            };
+            return {
+              id: request.id,
+              status: request.cancelled && jobState.status === 'running'
+                ? 'cancellation_requested'
+                : jobState.status,
+              total: jobState.total,
+              sent: jobState.sent,
+              skipped: jobState.skipped,
+              uncertain: jobState.uncertain,
+              failed: jobState.failed,
+              recipientResults: jobState.recipientResults || [],
+              lessonTitles: request.telegramLessonCampaign.lessonTitles || [],
+              createdAt: request.createdAt,
+              completedAt: jobState.completedAt || null
+            };
+          });
+        sendJson(res, 200, { jobs });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not load Telegram lesson campaigns:', error.message);
+        sendJson(res, 500, { error: 'Could not load Telegram lesson campaign status.' });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaigns/cancel') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Telegram lesson campaigns can only be cancelled from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (typeof body.id !== 'string') {
+          sendJson(res, 400, { error: 'A Telegram lesson campaign ID is required.' });
+          return;
+        }
+        const requests = readJsonFileOr(telegramLessonCampaignFiles.requests, []);
+        if (!Array.isArray(requests)) throw new Error('Invalid Telegram lesson campaign queue.');
+        const request = requests.find(item =>
+          item.id === body.id && item.telegramLessonCampaign);
+        if (!request) {
+          sendJson(res, 404, { error: 'Telegram lesson campaign was not found.' });
+          return;
+        }
+        const state = readJsonFileOr(telegramLessonCampaignFiles.state, { jobs: {} });
+        const jobState = state.jobs?.[request.id];
+        if (jobState && ['completed', 'cancelled', 'failed'].includes(jobState.status)) {
+          sendJson(res, 409, { error: 'This Telegram lesson campaign has already finished.' });
+          return;
+        }
+        request.cancelled = true;
+        fs.mkdirSync(path.dirname(telegramLessonCampaignFiles.requests), { recursive: true });
+        writeJsonFile(telegramLessonCampaignFiles.requests, requests);
+        scheduleChange(path.basename(telegramLessonCampaignFiles.requests));
+        sendJson(res, 200, { id: request.id, status: jobState ? 'cancellation_requested' : 'cancelled' });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not cancel Telegram lesson campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
     if (req.method === 'POST' && requestUrl.pathname === '/api/admin/messages') {
       handleDirectMessagePost(req, res, readDataWithBlockedContacts, messageRequestsFile);
       return;
@@ -6166,27 +6917,30 @@ export function createAdminDashboardServer({
       try {
         const requests = readJsonFileOr(broadcastFiles.requests, []);
         const state = readJsonFileOr(broadcastFiles.state, { jobs: {} });
-        const jobs = requests.slice(-20).reverse().map(request => {
-          const jobState = state.jobs?.[request.id] || {
-            status: request.cancelled ? 'cancelled' : 'queued',
-            total: request.jids.length,
-            sent: 0,
-            skipped: 0,
-            uncertain: 0
-          };
-          return {
-            id: request.id,
-            status: request.cancelled && jobState.status === 'running'
-              ? 'cancellation_requested'
-              : jobState.status,
-            total: jobState.total,
-            sent: jobState.sent,
-            skipped: jobState.skipped,
-            uncertain: jobState.uncertain,
-            createdAt: request.createdAt,
-            completedAt: jobState.completedAt || null
-          };
-        });
+        const jobs = requests.filter(request => !request.lessonCampaign)
+          .slice(-20)
+          .reverse()
+          .map(request => {
+            const jobState = state.jobs?.[request.id] || {
+              status: request.cancelled ? 'cancelled' : 'queued',
+              total: request.jids.length,
+              sent: 0,
+              skipped: 0,
+              uncertain: 0
+            };
+            return {
+              id: request.id,
+              status: request.cancelled && jobState.status === 'running'
+                ? 'cancellation_requested'
+                : jobState.status,
+              total: jobState.total,
+              sent: jobState.sent,
+              skipped: jobState.skipped,
+              uncertain: jobState.uncertain,
+              createdAt: request.createdAt,
+              completedAt: jobState.completedAt || null
+            };
+          });
         sendJson(res, 200, { jobs });
       } catch (error) {
         console.error('[Admin Dashboard] Could not load broadcast status:', error.message);

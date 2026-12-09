@@ -2073,6 +2073,93 @@ test('Telegram grading keeps students isolated and sends the next lesson after a
     message.chatId === '-100123' && message.text.startsWith('عايز أحتفل معاكم')).length, 1);
 });
 
+test('Telegram lesson campaigns send materials together but grade exercises in order', async t => {
+  const { agent, sent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const result = await agent.deliverTelegramLessonCampaign(studentKey, {
+    gradeKey: 'grade_3_secondary',
+    privateChatId: '44',
+    lessonIds: ['lesson_1', 'lesson_2'],
+    expectedCurrentLessonId: null,
+    expectedProgressStatus: 'awaiting_content',
+    expectedActiveTelegramTrack: null
+  }, 'campaign-1');
+
+  assert.equal(result.status, 'sent');
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_1');
+  assert.deepEqual(agent.progress[studentKey].telegramLessonCampaign.pendingLessonIds, ['lesson_2']);
+  assert.deepEqual(
+    sent.filter(message => message.chatId === '44').map(message =>
+      message.type === 'video' ? 'video' : message.text),
+    ['video', 'Answer question 1.', 'video', 'Answer question 2.']
+  );
+
+  await agent.handleUpdate(privateUpdate({ text: '/next' }));
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_1');
+  assert.match(sent.at(-1).text, /بالترتيب/);
+
+  await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_2');
+  assert.equal(agent.progress[studentKey].status, 'awaiting_task');
+  assert.deepEqual(agent.progress[studentKey].telegramLessonCampaign.pendingLessonIds, []);
+  assert.equal(
+    sent.filter(message => message.chatId === '44' && message.type === 'video').length,
+    2
+  );
+  assert.match(sent.at(-1).text, /مواد الدرس/);
+
+  await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
+  assert.equal(agent.progress[studentKey].status, 'completed');
+  assert.equal(agent.progress[studentKey].telegramLessonCampaign, undefined);
+});
+
+test('Telegram lesson campaign queue records delivery progress and honors cancellation', async t => {
+  const { agent, directory, sent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const requestsFile = path.join(directory, 'lesson-campaigns.json');
+  const stateFile = path.join(directory, 'lesson-campaign-state.json');
+  agent.lessonCampaignRequestsFile = requestsFile;
+  agent.lessonCampaignStateFile = stateFile;
+  agent.lessonCampaignSendIntervalMs = 0;
+  const plan = {
+    jid: studentKey,
+    name: 'Student',
+    gradeKey: 'grade_3_secondary',
+    privateChatId: '44',
+    lessonIds: ['lesson_1'],
+    lessonTitles: ['Lesson 1'],
+    expectedCurrentLessonId: null,
+    expectedProgressStatus: 'awaiting_content',
+    expectedActiveTelegramTrack: null
+  };
+  fs.writeFileSync(requestsFile, JSON.stringify([{
+    id: 'campaign-queued',
+    telegramLessonCampaign: { lessonTitles: ['Lesson 1'] },
+    recipients: [plan],
+    createdAt: new Date().toISOString(),
+    cancelled: false
+  }]));
+
+  assert.equal(await agent.processPendingLessonCampaigns(), true);
+  const finished = JSON.parse(fs.readFileSync(stateFile, 'utf8')).jobs['campaign-queued'];
+  assert.equal(finished.status, 'completed');
+  assert.equal(finished.sent, 1);
+  assert.equal(finished.recipientResults[0].status, 'sent');
+  assert.equal(sent.filter(message => message.chatId === '44').length, 2);
+
+  fs.writeFileSync(requestsFile, JSON.stringify([{
+    id: 'campaign-cancelled',
+    telegramLessonCampaign: { lessonTitles: ['Lesson 1'] },
+    recipients: [plan],
+    createdAt: new Date().toISOString(),
+    cancelled: true
+  }]));
+  assert.equal(await agent.processPendingLessonCampaigns(), true);
+  const cancelled = JSON.parse(fs.readFileSync(stateFile, 'utf8')).jobs['campaign-cancelled'];
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.sent, 0);
+});
+
 test('Telegram uses admin lesson edits when delivering the next lesson without restarting', async t => {
   let shouldApplyEdit = false;
   const { agent, sent } = createFixture(t, {

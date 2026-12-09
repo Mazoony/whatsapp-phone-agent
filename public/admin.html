@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,9 +8,8 @@
   <title>eShool | Telegram Learning Dashboard</title>
   <script>
     try {
-      if (localStorage.getItem('eshool-dashboard-theme') === 'dark') {
-        document.documentElement.dataset.theme = 'dark';
-      }
+      const savedTheme = localStorage.getItem('eshool-dashboard-theme');
+      document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
       const savedPalette = localStorage.getItem('eshool-dashboard-palette');
       if (['harbor-slate', 'coral-slate', 'peach-midnight'].includes(savedPalette)) {
         document.documentElement.dataset.palette = savedPalette;
@@ -1801,9 +1800,17 @@
     body.telegram-only #section-chats,
     body.telegram-only #section-es-contacts,
     body.telegram-only #section-scheduled-lessons,
+    body.telegram-only #section-lesson-campaigns,
     body.telegram-only #section-payment-calendar {
       display: none !important;
     }
+    .lesson-campaign-students { display: grid; gap: 8px; max-height: 320px; overflow: auto; margin-top: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+    .lesson-campaign-student { display: flex; align-items: flex-start; gap: 9px; padding: 8px; border-radius: 8px; background: var(--surface-2); }
+    .lesson-campaign-student span { min-width: 0; display: grid; gap: 3px; }
+    .lesson-campaign-student small, .lesson-campaign-note { color: var(--muted); font-size: 12px; }
+    .lesson-campaign-preview-list { display: grid; gap: 8px; max-height: 280px; overflow: auto; margin-top: 10px; }
+    .lesson-campaign-preview-item { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; }
+    .lesson-campaign-preview-item small { display: block; color: var(--muted); margin-top: 3px; }
     :root[data-theme="dark"] body { background: var(--canvas); color: var(--ink); }
     :root[data-theme="dark"] .auth-screen { background: radial-gradient(circle at top, #203b2e, var(--canvas) 55%); }
     :root[data-theme="dark"] .auth-card,
@@ -2336,6 +2343,290 @@
       color: var(--muted);
       font-size: 12px;
     }
+    :root[data-theme="dark"] {
+    --ink: #e8eaf0;
+    --muted: #969dad;
+    --line: #373a44;
+    --paper: #272a33;
+    --canvas: #1e2027;
+    --green: #11b8a4;
+    --green-soft: #1c3c3b;
+    --amber: #f0a36b;
+    --amber-soft: #3a302d;
+    --red: #ef747d;
+    --chart-blue: #4b6fff;
+    --chart-purple: #9b9fb0;
+    --badge-bg: #30384d;
+    --badge-ink: #c9d2ff;
+    --sidebar-bg: #1e2027;
+    --sidebar-fg: #e5e7ee;
+    --sidebar-icon: #abb0be;
+    --sidebar-hover: #292c35;
+    --sidebar-active-bg: #292c35;
+    --sidebar-primary: #4b6fff;
+    --sidebar-divider: #373a44;
+    --sidebar-muted: #a0a5b3;
+    --sidebar-note-bg: #272a33;
+    --sidebar-note-ink: #d7d9e2;
+    --sidebar-logo-bg: #4b6fff;
+    --sidebar-logo-ink: #ffffff;
+    --sidebar-focus: #90a4ff;
+    --sidebar-tooltip-bg: #17191f;
+    --sidebar-tooltip-ink: #f4f5f8;
+    --sidebar-badge-bg: #4b6fff;
+    --sidebar-badge-ink: #ffffff;
+    --shadow: 0 7px 22px rgba(0, 0, 0, .18);
+    }
+    :root[data-theme="dark"] body { background: var(--canvas); color: var(--ink); }
+    :root[data-theme="dark"] .layout {
+    --sidebar-width: 0px;
+    display: block;
+    min-height: 100vh;
+    padding-top: 112px;
+    }
+    :root[data-theme="dark"] aside#dashboard-sidebar {
+    position: fixed;
+    z-index: 40;
+    inset: 0 0 auto;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-rows: 54px 58px;
+    align-content: start;
+    align-items: center;
+    gap: 0 clamp(16px, 2.5vw, 36px);
+    width: 100%;
+    height: 112px;
+    overflow: hidden;
+    padding: 0 clamp(14px, 3.5vw, 52px);
+    border-bottom: 1px solid var(--line);
+    background: var(--sidebar-bg);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .17);
+    transition: none;
+    }
+    :root[data-theme="dark"] .brand {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+    }
+    :root[data-theme="dark"] .brand-icon {
+    width: 31px;
+    height: 31px;
+    flex-basis: 31px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--sidebar-logo-bg);
+    color: var(--sidebar-logo-ink);
+    }
+    :root[data-theme="dark"] .brand-logo-svg { width: 19px; height: 19px; flex-basis: 19px; }
+    :root[data-theme="dark"] .brand strong { font-size: 15px; letter-spacing: -.2px; }
+    :root[data-theme="dark"] .brand small { display: none; }
+    :root[data-theme="dark"] .workspace-switcher {
+    grid-column: 2;
+    grid-row: 1;
+    width: max-content;
+    margin: 0;
+    padding: 3px;
+    border-color: var(--line);
+    border-radius: 8px;
+    background: #252831;
+    }
+    :root[data-theme="dark"] .workspace-switcher button {
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 10px;
+    }
+    :root[data-theme="dark"] .workspace-switcher button[aria-pressed="true"] {
+    background: #353a48;
+    color: var(--ink);
+    box-shadow: none;
+    }
+    :root[data-theme="dark"] .telegram-sidebar-group,
+    :root[data-theme="dark"] .whatsapp-sidebar-group {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+    align-self: stretch;
+    flex-direction: row;
+    align-items: center;
+    overflow: hidden;
+    }
+    :root[data-theme="dark"] .nav-label,
+    :root[data-theme="dark"] .sidebar-divider,
+    :root[data-theme="dark"] .side-note,
+    :root[data-theme="dark"] .sidebar-footer { display: none !important; }
+    :root[data-theme="dark"] .sidebar-main-nav,
+    :root[data-theme="dark"] .sidebar-secondary-nav,
+    :root[data-theme="dark"] .whatsapp-sidebar-group nav {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    white-space: nowrap;
+    }
+    :root[data-theme="dark"] .sidebar-main-nav { flex: 0 1 auto; max-width: 44%; }
+    :root[data-theme="dark"] .sidebar-secondary-nav {
+    flex: 1 1 auto;
+    margin-left: 8px;
+    padding-left: 8px;
+    border-left: 1px solid var(--line);
+    }
+    :root[data-theme="dark"] .whatsapp-sidebar-group nav { flex: 1 1 auto; }
+    :root[data-theme="dark"] .nav-item {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 40px;
+    padding: 0 11px;
+    border-radius: 7px;
+    color: var(--sidebar-muted);
+    font-size: 11px;
+    }
+    :root[data-theme="dark"] .nav-item:hover { background: var(--sidebar-hover); color: var(--ink); }
+    :root[data-theme="dark"] .nav-item.active { background: transparent; color: var(--ink); }
+    :root[data-theme="dark"] .nav-item.active::before {
+    top: auto;
+    right: 9px;
+    bottom: 0;
+    left: 9px;
+    width: auto;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--sidebar-primary);
+    }
+    :root[data-theme="dark"] .nav-icon {
+    width: 21px;
+    height: 40px;
+    flex-basis: 21px;
+    color: currentColor;
+    opacity: .8;
+    }
+    :root[data-theme="dark"] .nav-icon .sidebar-svg { width: 16px; height: 16px; flex-basis: 16px; }
+    :root[data-theme="dark"] .nav-item.active .nav-icon { color: #7890ff; }
+    :root[data-theme="dark"] .nav-update-badge { border-color: var(--sidebar-bg); }
+    :root[data-theme="dark"] body.sidebar-collapsed .layout { padding-top: 112px; }
+    :root[data-theme="dark"] body.sidebar-collapsed aside#dashboard-sidebar { width: 100%; padding-inline: clamp(14px, 3.5vw, 52px); }
+    :root[data-theme="dark"] body.sidebar-collapsed .brand-copy,
+    :root[data-theme="dark"] body.sidebar-collapsed .nav-label,
+    :root[data-theme="dark"] body.sidebar-collapsed .nav-text { display: block; }
+    :root[data-theme="dark"] main {
+    grid-column: auto;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 126px clamp(18px, 2.2vw, 34px) 48px;
+    }
+    :root[data-theme="dark"] .topbar { align-items: center; margin-bottom: 19px; }
+    :root[data-theme="dark"] .topbar h1 { font-size: 21px; letter-spacing: -.35px; }
+    :root[data-theme="dark"] .top-actions {
+    position: fixed;
+    z-index: 45;
+    top: 9px;
+    right: clamp(14px, 3.5vw, 52px);
+    gap: 7px;
+    }
+    :root[data-theme="dark"] .header-icon-button,
+    :root[data-theme="dark"] .header-icon-status,
+    :root[data-theme="dark"] .header-palette-select {
+    border-color: var(--line);
+    border-radius: 7px;
+    background: #252831;
+    color: var(--ink);
+    }
+    :root[data-theme="dark"] .header-icon-button,
+    :root[data-theme="dark"] .header-icon-status { width: 32px; height: 32px; flex-basis: 32px; }
+    :root[data-theme="dark"] .header-palette-select { height: 32px; }
+    :root[data-theme="dark"] .dashboard-status { background: #252831; }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric,
+    :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card {
+    border: 0;
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:last-child,
+    :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card:last-child { border-right: 0; }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric { padding: 10px 16px; }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric-value,
+    :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card .metric-value { font-size: 25px; }
+    :root[data-theme="dark"] .panel,
+    :root[data-theme="dark"] .metric {
+    border-color: var(--line);
+    border-radius: 11px;
+    box-shadow: 0 5px 18px rgba(0, 0, 0, .12);
+    }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric,
+    :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card { box-shadow: none; }
+    :root[data-theme="dark"] .panel-head,
+    :root[data-theme="dark"] th { background: #252831; }
+    :root[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+    :root[data-theme="dark"] select,
+    :root[data-theme="dark"] textarea {
+    border-color: var(--line);
+    background-color: #22252d;
+    color: var(--ink);
+    color-scheme: dark;
+    }
+    :root[data-theme="dark"] .primary-button {
+    border-color: #4b6fff;
+    background: #4b6fff;
+    color: #ffffff;
+    }
+    :root[data-theme="dark"] .primary-button:hover:not(:disabled) {
+    border-color: #607dff;
+    background: #607dff;
+    }
+    @media (max-width: 700px) {
+    :root[data-theme="dark"] .layout,
+    :root[data-theme="dark"] body.sidebar-collapsed .layout {
+      grid-template-columns: minmax(0, 1fr);
+      padding-top: 104px;
+    }
+    :root[data-theme="dark"] aside#dashboard-sidebar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: 50px 54px;
+      height: 104px;
+      padding: 0 13px;
+    }
+    :root[data-theme="dark"] .brand { grid-column: 1; grid-row: 1; }
+    :root[data-theme="dark"] .workspace-switcher { grid-column: 2; grid-row: 1; }
+    :root[data-theme="dark"] .telegram-sidebar-group,
+    :root[data-theme="dark"] .whatsapp-sidebar-group { grid-column: 1 / -1; grid-row: 2; }
+    :root[data-theme="dark"] .sidebar-main-nav { max-width: 38%; }
+    :root[data-theme="dark"] .nav-item { min-height: 38px; padding: 0 8px; font-size: 10px; }
+    :root[data-theme="dark"] .nav-icon { width: 17px; height: 38px; flex-basis: 17px; }
+    :root[data-theme="dark"] main { padding: 119px 14px 34px; }
+    :root[data-theme="dark"] .topbar { align-items: flex-start; }
+    :root[data-theme="dark"] .top-actions {
+      position: static;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    }
+    @media (max-width: 460px) {
+    :root[data-theme="dark"] .layout,
+    :root[data-theme="dark"] body.sidebar-collapsed .layout { padding-top: 98px; }
+    :root[data-theme="dark"] aside#dashboard-sidebar {
+      grid-template-rows: 46px 52px;
+      height: 98px;
+      padding-inline: 10px;
+    }
+    :root[data-theme="dark"] .brand strong { font-size: 12px; }
+    :root[data-theme="dark"] .workspace-switcher button { min-height: 28px; padding-inline: 8px; font-size: 9px; }
+    :root[data-theme="dark"] .sidebar-main-nav { max-width: 34%; }
+    :root[data-theme="dark"] .nav-item { gap: 0; padding-inline: 8px; }
+    :root[data-theme="dark"] .nav-icon { display: none; }
+    :root[data-theme="dark"] main { padding: 112px 10px 28px; }
+    :root[data-theme="dark"] .topbar { flex-direction: column; gap: 10px; }
+    :root[data-theme="dark"] .top-actions { width: 100%; justify-content: flex-start; }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric { padding: 9px 8px; }
+    }
   </style>
 </head>
 <body class="auth-locked telegram-only">
@@ -2413,6 +2704,10 @@
           <button class="nav-item" type="button" data-section="scheduled-lessons" data-href="#section-scheduled-lessons" data-label="Scheduled lessons" data-tooltip="WhatsApp scheduled lessons" aria-label="WhatsApp scheduled lessons">
             <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="17" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M8 14h3M8 17h6"></path></svg></span>
             <span class="nav-text">Scheduled lessons</span>
+          </button>
+          <button class="nav-item" type="button" data-section="lesson-campaigns" data-href="#section-lesson-campaigns" data-label="Lesson campaigns" data-tooltip="WhatsApp lesson campaigns" aria-label="Lesson campaigns">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><path d="M4 5h16M4 12h16M4 19h10"></path><circle cx="7" cy="5" r="1"></circle><circle cx="7" cy="12" r="1"></circle><circle cx="7" cy="19" r="1"></circle><path d="m17 17 2 2 3-4"></path></svg></span>
+            <span class="nav-text">Lesson campaigns</span>
           </button>
         </nav>
       </div>
@@ -3620,6 +3915,155 @@
         </article>
       </section>
 
+      <section class="section" id="section-lesson-campaigns" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>WhatsApp lesson campaigns</h2>
+            <p>Send lesson videos and exercises to active students individually. Materials are sent now; exercises are completed and graded in lesson order.</p>
+          </div>
+          <button class="pagination button" id="refresh-lesson-campaigns" type="button">Refresh</button>
+        </div>
+        <form class="panel scheduled-lesson-form" id="lesson-campaign-form">
+          <label>Active within
+            <select id="lesson-campaign-active-days">
+              <option value="7">7 days</option>
+              <option value="14">14 days</option>
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+            </select>
+            <small>Based on the student's last incoming WhatsApp message.</small>
+          </label>
+          <label>Grade
+            <select id="lesson-campaign-grade" required>
+              <option value="">Loading grades…</option>
+            </select>
+          </label>
+          <label>Audience
+            <select id="lesson-campaign-audience">
+              <option value="all-active">All active students in this grade</option>
+              <option value="selected">Selected active students</option>
+            </select>
+          </label>
+          <label>Lessons
+            <select id="lesson-campaign-mode">
+              <option value="next">Next lessons for each student's progress</option>
+              <option value="selected">Choose specific lessons</option>
+            </select>
+          </label>
+          <label id="lesson-campaign-count-field">Number of next lessons
+            <input id="lesson-campaign-count" type="number" min="1" max="5" value="1" required>
+            <small>Up to 5 consecutive lessons per student.</small>
+          </label>
+          <div id="lesson-campaign-lesson-picker" hidden style="grid-column:1 / -1">
+            <strong>Select consecutive lessons in curriculum order</strong>
+            <div class="lesson-campaign-students" id="lesson-campaign-lessons"></div>
+          </div>
+          <div id="lesson-campaign-student-picker" hidden style="grid-column:1 / -1">
+            <label for="lesson-campaign-search">Find active students</label>
+            <input id="lesson-campaign-search" type="search" placeholder="Search student name or number">
+            <div class="lesson-campaign-students" id="lesson-campaign-students"></div>
+            <small class="lesson-campaign-note" id="lesson-campaign-student-count"></small>
+          </div>
+          <div class="top-actions" style="grid-column:1 / -1">
+            <button class="primary-button" id="lesson-campaign-preview-button" type="submit">Preview campaign</button>
+            <span class="lesson-campaign-note" id="lesson-campaign-form-status" role="status" aria-live="polite"></span>
+          </div>
+          <div id="lesson-campaign-preview" hidden style="grid-column:1 / -1">
+            <h3 id="lesson-campaign-preview-heading"></h3>
+            <p class="lesson-campaign-note" id="lesson-campaign-preview-summary"></p>
+            <div class="lesson-campaign-preview-list" id="lesson-campaign-preview-list"></div>
+            <details id="lesson-campaign-excluded-details" hidden>
+              <summary id="lesson-campaign-excluded-summary"></summary>
+              <div class="lesson-campaign-preview-list" id="lesson-campaign-excluded-list"></div>
+            </details>
+            <div class="top-actions" style="margin-top:12px">
+              <button class="primary-button" id="lesson-campaign-queue-button" type="button">Confirm and queue</button>
+            </div>
+          </div>
+        </form>
+        <article class="panel">
+          <h3>Campaign delivery status</h3>
+          <div class="broadcast-jobs" id="lesson-campaign-jobs" aria-live="polite">
+            <div class="empty">Loading lesson campaigns…</div>
+          </div>
+        </article>
+      </section>
+
+      <section class="section" id="section-telegram-lesson-campaigns" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>Telegram lesson campaigns</h2>
+            <p>Send lesson videos and exercises to students privately. Materials are sent now; students complete and are graded on exercises in order.</p>
+          </div>
+          <button class="pagination button" id="refresh-telegram-lesson-campaigns" type="button">Refresh</button>
+        </div>
+        <form class="panel scheduled-lesson-form" id="telegram-lesson-campaign-form">
+          <label>Active within
+            <select id="telegram-lesson-campaign-active-days">
+              <option value="7">7 days</option>
+              <option value="14">14 days</option>
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+              <option value="365">365 days</option>
+            </select>
+            <small>Based on the student's last incoming Telegram message.</small>
+          </label>
+          <label>Grade
+            <select id="telegram-lesson-campaign-grade" required>
+              <option value="">Loading grades…</option>
+            </select>
+          </label>
+          <label>Audience
+            <select id="telegram-lesson-campaign-audience">
+              <option value="all-active">All active students in this grade</option>
+              <option value="selected">Selected active students</option>
+            </select>
+          </label>
+          <label>Lessons
+            <select id="telegram-lesson-campaign-mode">
+              <option value="next">Next lessons for each student's progress</option>
+              <option value="selected">Choose specific lessons</option>
+            </select>
+          </label>
+          <label id="telegram-lesson-campaign-count-field">Number of next lessons
+            <input id="telegram-lesson-campaign-count" type="number" min="1" max="5" value="1" required>
+            <small>Up to 5 consecutive lessons per student.</small>
+          </label>
+          <div id="telegram-lesson-campaign-lesson-picker" hidden style="grid-column:1 / -1">
+            <strong>Select consecutive lessons in curriculum order</strong>
+            <div class="lesson-campaign-students" id="telegram-lesson-campaign-lessons"></div>
+          </div>
+          <div id="telegram-lesson-campaign-student-picker" hidden style="grid-column:1 / -1">
+            <label for="telegram-lesson-campaign-search">Find active students</label>
+            <input id="telegram-lesson-campaign-search" type="search" placeholder="Search student name or Telegram ID">
+            <div class="lesson-campaign-students" id="telegram-lesson-campaign-students"></div>
+            <small class="lesson-campaign-note" id="telegram-lesson-campaign-student-count"></small>
+          </div>
+          <div class="top-actions" style="grid-column:1 / -1">
+            <button class="primary-button" id="telegram-lesson-campaign-preview-button" type="submit">Preview campaign</button>
+            <span class="lesson-campaign-note" id="telegram-lesson-campaign-form-status" role="status" aria-live="polite"></span>
+          </div>
+          <div id="telegram-lesson-campaign-preview" hidden style="grid-column:1 / -1">
+            <h3 id="telegram-lesson-campaign-preview-heading"></h3>
+            <p class="lesson-campaign-note" id="telegram-lesson-campaign-preview-summary"></p>
+            <div class="lesson-campaign-preview-list" id="telegram-lesson-campaign-preview-list"></div>
+            <details id="telegram-lesson-campaign-excluded-details" hidden>
+              <summary id="telegram-lesson-campaign-excluded-summary"></summary>
+              <div class="lesson-campaign-preview-list" id="telegram-lesson-campaign-excluded-list"></div>
+            </details>
+            <div class="top-actions" style="margin-top:12px">
+              <button class="primary-button" id="telegram-lesson-campaign-queue-button" type="button" disabled>Confirm and queue</button>
+            </div>
+          </div>
+        </form>
+        <article class="panel">
+          <h3>Campaign delivery status</h3>
+          <div class="broadcast-jobs" id="telegram-lesson-campaign-jobs" aria-live="polite">
+            <div class="empty">Loading lesson campaigns…</div>
+          </div>
+        </article>
+      </section>
+
       <section class="section" id="section-curriculum">
         <div class="section-heading">
           <div>
@@ -4139,7 +4583,8 @@
       'chats',
       'agent',
       'es-contacts',
-      'scheduled-lessons'
+      'scheduled-lessons',
+      'lesson-campaigns'
     ]);
     const SIDEBAR_NAV_ITEMS = [
       { key: 'overview', label: 'Overview', href: '#section-overview', icon: 'LayoutDashboard', badge: null, group: 'main' },
@@ -4147,6 +4592,7 @@
       { key: 'score-distribution', label: 'Score distribution', href: '#section-score-distribution', icon: 'Percent', badge: 'score-distribution', group: 'main' },
       { key: 'student-chat', label: 'Students chat', href: '#section-student-chat', icon: 'ListChecks', badge: 'student-chat', group: 'main' },
       { key: 'telegram-broadcast', label: 'Telegram announcements', href: '#section-telegram-broadcast', icon: 'Mail', badge: null, group: 'secondary' },
+      { key: 'telegram-lesson-campaigns', label: 'Lesson campaigns', href: '#section-telegram-lesson-campaigns', icon: 'ListChecks', badge: null, group: 'secondary' },
       { key: 'curriculum', label: 'Lessons & curriculum', href: '#section-curriculum', icon: 'Library', badge: null, group: 'secondary' },
       { key: 'payment-ledger', label: 'Payment ledger', href: '#section-payment-ledger', icon: 'CircleDollarSign', badge: 'payment-ledger', group: 'secondary' }
     ];
@@ -12615,6 +13061,240 @@
       }).join('') : '<div class="empty">No lesson deliveries are scheduled.</div>';
     }
 
+    let lessonCampaignOptions = { students: [], grades: [], maxLessons: 5, maxRecipients: 500 };
+    let lessonCampaignSelectedJids = new Set();
+    let lessonCampaignPreviewId = null;
+
+    function invalidateLessonCampaignPreview() {
+      lessonCampaignPreviewId = null;
+      $('#lesson-campaign-preview').hidden = true;
+    }
+
+    function renderLessonCampaignStudents() {
+      const gradeKey = $('#lesson-campaign-grade').value;
+      const search = $('#lesson-campaign-search').value.trim().toLocaleLowerCase();
+      const students = lessonCampaignOptions.students.filter(student =>
+        student.gradeKey === gradeKey &&
+        (!search || student.name.toLocaleLowerCase().includes(search) ||
+          student.jid.includes(search) || student.jid.split('@')[0].includes(search)));
+      const visibleStudents = students.slice(0, 250);
+      $('#lesson-campaign-students').innerHTML = visibleStudents.length
+        ? visibleStudents.map(student => `<label class="lesson-campaign-student">
+            <input type="checkbox" data-lesson-campaign-student="${escapeHtml(student.jid)}" ${lessonCampaignSelectedJids.has(student.jid) ? 'checked' : ''}>
+            <span><strong>${escapeHtml(student.name)}</strong><small>${escapeHtml(student.status || 'No lesson delivered')} · ${escapeHtml(student.currentLessonId || 'Starting lesson 1')}</small></span>
+          </label>`).join('')
+        : '<div class="empty">No active students match this grade and search.</div>';
+      $('#lesson-campaign-student-count').textContent =
+        `${students.length.toLocaleString()} active student${students.length === 1 ? '' : 's'} in this grade` +
+        (students.length > visibleStudents.length ? ` · showing the first ${visibleStudents.length}; search to narrow the list` : '') +
+        ` · ${lessonCampaignSelectedJids.size} selected`;
+    }
+
+    function renderLessonCampaignLessons() {
+      const grade = lessonCampaignOptions.grades.find(item =>
+        item.gradeKey === $('#lesson-campaign-grade').value);
+      const lessons = grade?.lessons || [];
+      $('#lesson-campaign-lessons').innerHTML = lessons.length
+        ? lessons.map(lesson => `<label class="lesson-campaign-student">
+            <input type="checkbox" name="lesson-campaign-lesson" value="${escapeHtml(lesson.id)}" ${lesson.ready ? '' : 'disabled'}>
+            <span><strong>${escapeHtml(lesson.title)}</strong><small>${lesson.ready ? escapeHtml(lesson.id) : 'Video or exercise answer key is not ready'}</small></span>
+          </label>`).join('')
+        : '<div class="empty">No sequential lessons are configured for this grade.</div>';
+    }
+
+    function updateLessonCampaignFormVisibility() {
+      const useSelectedLessons = $('#lesson-campaign-mode').value === 'selected';
+      $('#lesson-campaign-count-field').hidden = useSelectedLessons;
+      $('#lesson-campaign-lesson-picker').hidden = !useSelectedLessons;
+      $('#lesson-campaign-student-picker').hidden =
+        $('#lesson-campaign-audience').value !== 'selected';
+    }
+
+    async function loadLessonCampaignOptions({ resetSelection = false } = {}) {
+      if (resetSelection) lessonCampaignSelectedJids = new Set();
+      const activeDays = $('#lesson-campaign-active-days').value || '7';
+      const result = await api(`/api/admin/lesson-campaigns/options?activeDays=${encodeURIComponent(activeDays)}`);
+      const previousGrade = $('#lesson-campaign-grade').value;
+      lessonCampaignOptions = result;
+      const gradeSelect = $('#lesson-campaign-grade');
+      gradeSelect.innerHTML = result.grades.length
+        ? result.grades.map(grade =>
+          `<option value="${escapeHtml(grade.gradeKey)}">${escapeHtml(grade.gradeName)}</option>`
+        ).join('')
+        : '<option value="">No grades available</option>';
+      if (result.grades.some(grade => grade.gradeKey === previousGrade)) {
+        gradeSelect.value = previousGrade;
+      } else if (result.grades.some(grade => grade.gradeKey === 'grade_3_secondary')) {
+        gradeSelect.value = 'grade_3_secondary';
+      }
+      const activeJids = new Set(result.students.map(student => student.jid));
+      lessonCampaignSelectedJids = new Set(
+        [...lessonCampaignSelectedJids].filter(jid => activeJids.has(jid))
+      );
+      renderLessonCampaignStudents();
+      renderLessonCampaignLessons();
+      updateLessonCampaignFormVisibility();
+    }
+
+    function getLessonCampaignInput() {
+      const mode = $('#lesson-campaign-mode').value;
+      return {
+        activeDays: Number($('#lesson-campaign-active-days').value),
+        gradeKey: $('#lesson-campaign-grade').value,
+        audience: $('#lesson-campaign-audience').value,
+        jids: $('#lesson-campaign-audience').value === 'selected'
+          ? [...lessonCampaignSelectedJids]
+          : [],
+        mode,
+        ...(mode === 'selected'
+          ? {
+              lessonIds: [...document.querySelectorAll('input[name="lesson-campaign-lesson"]:checked')]
+                .map(input => input.value)
+            }
+          : { lessonCount: Number($('#lesson-campaign-count').value) })
+      };
+    }
+
+    async function loadLessonCampaignJobs() {
+      const { jobs } = await api('/api/admin/lesson-campaigns');
+      $('#lesson-campaign-jobs').innerHTML = jobs.length ? jobs.map(job => {
+        const active = ['queued', 'running', 'cancellation_requested'].includes(job.status);
+        const progress = `${job.sent} sent · ${job.skipped} skipped · ${job.uncertain} incomplete of ${job.total}`;
+        const title = job.lessonTitles.join(', ') || 'Next lessons';
+        return `<div class="broadcast-job">
+          <div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(job.status.replaceAll('_', ' '))} · ${escapeHtml(progress)} · ${formatDate(job.createdAt)}</small></div>
+          ${active ? `<button type="button" data-cancel-lesson-campaign="${escapeHtml(job.id)}" ${job.status === 'cancellation_requested' ? 'disabled' : ''}>${job.status === 'cancellation_requested' ? 'Stopping…' : 'Stop queue'}</button>` : ''}
+        </div>`;
+      }).join('') : '<div class="empty">No lesson campaigns queued.</div>';
+    }
+
+    let telegramLessonCampaignOptions = { students: [], grades: [], maxLessons: 5, maxRecipients: 500 };
+    let telegramLessonCampaignSelectedJids = new Set();
+    let telegramLessonCampaignPreviewId = null;
+
+    function invalidateTelegramLessonCampaignPreview() {
+      telegramLessonCampaignPreviewId = null;
+      $('#telegram-lesson-campaign-preview').hidden = true;
+      $('#telegram-lesson-campaign-queue-button').disabled = true;
+    }
+
+    function renderTelegramLessonCampaignStudents() {
+      const gradeKey = $('#telegram-lesson-campaign-grade').value;
+      const search = $('#telegram-lesson-campaign-search').value.trim().toLocaleLowerCase();
+      const students = telegramLessonCampaignOptions.students.filter(student =>
+        student.gradeKey === gradeKey &&
+        (!search || student.name.toLocaleLowerCase().includes(search) ||
+          student.jid.toLocaleLowerCase().includes(search)));
+      const visibleStudents = students.slice(0, 250);
+      $('#telegram-lesson-campaign-students').innerHTML = visibleStudents.length
+        ? visibleStudents.map(student => `<label class="lesson-campaign-student">
+            <input type="checkbox" data-telegram-lesson-campaign-student="${escapeHtml(student.jid)}" ${telegramLessonCampaignSelectedJids.has(student.jid) ? 'checked' : ''}>
+            <span><strong>${escapeHtml(student.name)}</strong><small>${escapeHtml(student.status || 'No lesson delivered')} · ${escapeHtml(student.currentLessonId || 'Starting lesson 1')}${student.hasPrivateChat ? '' : ' · private chat not started'}${student.botBlocked ? ' · bot blocked' : ''}</small></span>
+          </label>`).join('')
+        : '<div class="empty">No active students match this grade and search.</div>';
+      $('#telegram-lesson-campaign-student-count').textContent =
+        `${students.length.toLocaleString()} active student${students.length === 1 ? '' : 's'} in this grade` +
+        (students.length > visibleStudents.length
+          ? ` · showing the first ${visibleStudents.length}; search to narrow the list`
+          : '') +
+        ` · ${telegramLessonCampaignSelectedJids.size} selected`;
+    }
+
+    function renderTelegramLessonCampaignLessons() {
+      const grade = telegramLessonCampaignOptions.grades.find(item =>
+        item.gradeKey === $('#telegram-lesson-campaign-grade').value);
+      const lessons = grade?.lessons || [];
+      $('#telegram-lesson-campaign-lessons').innerHTML = lessons.length
+        ? lessons.map(lesson => `<label class="lesson-campaign-student">
+            <input type="checkbox" name="telegram-lesson-campaign-lesson" value="${escapeHtml(lesson.id)}" ${lesson.ready ? '' : 'disabled'}>
+            <span><strong>${escapeHtml(lesson.title)}</strong><small>${lesson.ready ? escapeHtml(lesson.id) : 'Video, task, or answer key is not ready for Telegram'}</small></span>
+          </label>`).join('')
+        : '<div class="empty">No sequential lessons are configured for this grade.</div>';
+    }
+
+    function updateTelegramLessonCampaignFormVisibility() {
+      const useSelectedLessons = $('#telegram-lesson-campaign-mode').value === 'selected';
+      $('#telegram-lesson-campaign-count-field').hidden = useSelectedLessons;
+      $('#telegram-lesson-campaign-lesson-picker').hidden = !useSelectedLessons;
+      $('#telegram-lesson-campaign-student-picker').hidden =
+        $('#telegram-lesson-campaign-audience').value !== 'selected';
+    }
+
+    async function loadTelegramLessonCampaignOptions({ resetSelection = false } = {}) {
+      if (resetSelection) telegramLessonCampaignSelectedJids = new Set();
+      const activeDays = $('#telegram-lesson-campaign-active-days').value || '7';
+      const result = await api(
+        `/api/admin/telegram-lesson-campaigns/options?activeDays=${encodeURIComponent(activeDays)}`
+      );
+      const previousGrade = $('#telegram-lesson-campaign-grade').value;
+      telegramLessonCampaignOptions = result;
+      const gradeSelect = $('#telegram-lesson-campaign-grade');
+      gradeSelect.innerHTML = result.grades.length
+        ? result.grades.map(grade =>
+          `<option value="${escapeHtml(grade.gradeKey)}">${escapeHtml(grade.gradeName)}</option>`
+        ).join('')
+        : '<option value="">No grades available</option>';
+      if (result.grades.some(grade => grade.gradeKey === previousGrade)) {
+        gradeSelect.value = previousGrade;
+      } else if (result.grades.some(grade => grade.gradeKey === 'grade_3_secondary')) {
+        gradeSelect.value = 'grade_3_secondary';
+      }
+      const activeJids = new Set(result.students.map(student => student.jid));
+      telegramLessonCampaignSelectedJids = new Set(
+        [...telegramLessonCampaignSelectedJids].filter(jid => activeJids.has(jid))
+      );
+      renderTelegramLessonCampaignStudents();
+      renderTelegramLessonCampaignLessons();
+      updateTelegramLessonCampaignFormVisibility();
+    }
+
+    function getTelegramLessonCampaignInput() {
+      const mode = $('#telegram-lesson-campaign-mode').value;
+      return {
+        activeDays: Number($('#telegram-lesson-campaign-active-days').value),
+        gradeKey: $('#telegram-lesson-campaign-grade').value,
+        audience: $('#telegram-lesson-campaign-audience').value,
+        jids: $('#telegram-lesson-campaign-audience').value === 'selected'
+          ? [...telegramLessonCampaignSelectedJids]
+          : [],
+        mode,
+        ...(mode === 'selected'
+          ? {
+              lessonIds: [...document.querySelectorAll(
+                'input[name="telegram-lesson-campaign-lesson"]:checked'
+              )].map(input => input.value)
+            }
+          : { lessonCount: Number($('#telegram-lesson-campaign-count').value) })
+      };
+    }
+
+    async function loadTelegramLessonCampaignJobs() {
+      const { jobs } = await api('/api/admin/telegram-lesson-campaigns', {
+        forceDashboardRefresh: true
+      });
+      $('#telegram-lesson-campaign-jobs').innerHTML = jobs.length
+        ? jobs.map(job => {
+            const active = ['queued', 'running', 'cancellation_requested'].includes(job.status);
+            const progress =
+              `${job.sent} sent · ${job.skipped} skipped · ${job.failed} failed · ${job.uncertain} incomplete of ${job.total}`;
+            const outcomes = (job.recipientResults || [])
+              .filter(result => result.status !== 'sent')
+              .map(result => `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(result.name || result.jid)}</strong><small>${escapeHtml(result.status)}${result.reason ? ` · ${escapeHtml(result.reason)}` : ''}</small></div>`)
+              .join('');
+            return `<div class="broadcast-job">
+              <div><strong>${escapeHtml(job.lessonTitles.join(', ') || 'Next lessons')}</strong><small>${escapeHtml(job.status.replaceAll('_', ' '))} · ${escapeHtml(progress)} · ${formatDate(job.createdAt)}</small>${outcomes ? `<details><summary>Skipped or incomplete recipients</summary><div class="lesson-campaign-preview-list">${outcomes}</div></details>` : ''}</div>
+              ${active ? `<button type="button" data-cancel-telegram-lesson-campaign="${escapeHtml(job.id)}" ${job.status === 'cancellation_requested' ? 'disabled' : ''}>${job.status === 'cancellation_requested' ? 'Stopping…' : 'Stop queue'}</button>` : ''}
+            </div>`;
+          }).join('')
+        : '<div class="empty">No Telegram lesson campaigns queued.</div>';
+    }
+
+    setInterval(() => {
+      if (!$('#section-telegram-lesson-campaigns').classList.contains('active')) return;
+      loadTelegramLessonCampaignJobs().catch(error =>
+        showError(`Could not refresh Telegram lesson campaign status: ${error.message}`));
+    }, 3000);
+
     let manualScheduleOptions = { students: [], lessons: [] };
 
     function updateManualScheduleLessons() {
@@ -12696,6 +13376,13 @@
         await Promise.all([loadEsContacts(), loadBlockedContacts(), loadBroadcastJobs()]);
       } else if ($('#section-scheduled-lessons').classList.contains('active')) {
         await Promise.all([loadScheduledLessons(), loadManualScheduleOptions()]);
+      } else if ($('#section-lesson-campaigns').classList.contains('active')) {
+        await Promise.all([loadLessonCampaignOptions(), loadLessonCampaignJobs()]);
+      } else if ($('#section-telegram-lesson-campaigns').classList.contains('active')) {
+        await Promise.all([
+          loadTelegramLessonCampaignOptions(),
+          loadTelegramLessonCampaignJobs()
+        ]);
       }
     }
 
@@ -12720,7 +13407,10 @@
           loadTelegramAgentLogs(),
           loadTelegramUpdateQueue(),
           loadTelegramAgentMediaActivity(),
-          loadTelegramUserBroadcasts()
+          loadTelegramUserBroadcasts(),
+          ...(document.querySelector('#section-telegram-lesson-campaigns').classList.contains('active')
+            ? [loadTelegramLessonCampaignOptions(), loadTelegramLessonCampaignJobs()]
+            : [])
         ]);
       } catch (error) {
         showError(`Could not load Telegram dashboard data: ${error.message}`);
@@ -12914,6 +13604,17 @@
       if (name === 'scheduled-lessons') {
         loadScheduledLessons().catch(error => showError(`Could not load scheduled lessons: ${error.message}`));
       }
+      if (name === 'lesson-campaigns') {
+        Promise.all([loadLessonCampaignOptions(), loadLessonCampaignJobs()])
+          .catch(error => showError(`Could not load lesson campaigns: ${error.message}`));
+      }
+      if (name === 'telegram-lesson-campaigns') {
+        Promise.all([
+          loadTelegramLessonCampaignOptions(),
+          loadTelegramLessonCampaignJobs()
+        ]).catch(error =>
+          showError(`Could not load Telegram lesson campaigns: ${error.message}`));
+      }
       if (name === 'whatsapp') {
         loadWhatsappOverview().catch(error =>
           showError(`Could not load WhatsApp overview: ${error.message}`));
@@ -12937,6 +13638,8 @@
         chats: ['WhatsApp conversations', 'Search and review locally saved WhatsApp conversations.'],
         agent: ['WhatsApp agent', 'A readable live view of incoming messages and the agent’s replies, alongside its terminal log.'],
         'es-contacts': ['WhatsApp contacts & broadcasts', 'Manage synced contacts and send WhatsApp messages to selected recipients.'],
+        'lesson-campaigns': ['WhatsApp lesson campaigns', 'Send ordered lessons to all or selected active WhatsApp students.'],
+        'telegram-lesson-campaigns': ['Telegram lesson campaigns', 'Send ordered lessons to active Telegram students in private chats.'],
         progress: ['Student progress', 'Review students and their current lesson status.'],
         'score-distribution': ['Exercise score distribution', 'See students grouped by their cumulative exercise score.'],
         'student-chat': ['Students chat', 'View and reply to Telegram students’ private chats.'],
@@ -13705,6 +14408,23 @@
           body: JSON.stringify({ action: 'cancel', id: cancelButton.dataset.cancelBroadcast })
         }).then(loadBroadcastJobs).catch(error => showError(error.message));
       }
+      const cancelLessonCampaign = event.target.closest('[data-cancel-lesson-campaign]');
+      if (cancelLessonCampaign) {
+        api('/api/admin/broadcasts', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'cancel', id: cancelLessonCampaign.dataset.cancelLessonCampaign })
+        }).then(loadLessonCampaignJobs).catch(error => showError(error.message));
+      }
+      const cancelTelegramLessonCampaign =
+        event.target.closest('[data-cancel-telegram-lesson-campaign]');
+      if (cancelTelegramLessonCampaign) {
+        api('/api/admin/telegram-lesson-campaigns/cancel', {
+          method: 'POST',
+          body: JSON.stringify({
+            id: cancelTelegramLessonCampaign.dataset.cancelTelegramLessonCampaign
+          })
+        }).then(loadTelegramLessonCampaignJobs).catch(error => showError(error.message));
+      }
       const scheduledButton = event.target.closest('[data-scheduled-action]');
       if (scheduledButton) {
         const action = scheduledButton.dataset.scheduledAction;
@@ -14283,6 +15003,213 @@
     $('#refresh-scheduled-lessons').addEventListener('click', () =>
       Promise.all([loadScheduledLessons(), loadManualScheduleOptions()]).catch(error =>
         showError(`Could not refresh scheduled lessons: ${error.message}`)));
+    $('#refresh-lesson-campaigns').addEventListener('click', () =>
+      Promise.all([loadLessonCampaignOptions(), loadLessonCampaignJobs()]).catch(error =>
+        showError(`Could not refresh lesson campaigns: ${error.message}`)));
+    $('#refresh-telegram-lesson-campaigns').addEventListener('click', () =>
+      Promise.all([
+        loadTelegramLessonCampaignOptions(),
+        loadTelegramLessonCampaignJobs()
+      ]).catch(error =>
+        showError(`Could not refresh Telegram lesson campaigns: ${error.message}`)));
+    $('#telegram-lesson-campaign-active-days').addEventListener('change', () => {
+      invalidateTelegramLessonCampaignPreview();
+      loadTelegramLessonCampaignOptions({ resetSelection: true }).catch(error =>
+        showError(`Could not refresh active Telegram students: ${error.message}`));
+    });
+    $('#telegram-lesson-campaign-grade').addEventListener('change', () => {
+      invalidateTelegramLessonCampaignPreview();
+      const gradeJids = new Set(telegramLessonCampaignOptions.students
+        .filter(student => student.gradeKey === $('#telegram-lesson-campaign-grade').value)
+        .map(student => student.jid));
+      telegramLessonCampaignSelectedJids = new Set(
+        [...telegramLessonCampaignSelectedJids].filter(jid => gradeJids.has(jid))
+      );
+      renderTelegramLessonCampaignStudents();
+      renderTelegramLessonCampaignLessons();
+    });
+    $('#telegram-lesson-campaign-audience').addEventListener('change', () => {
+      invalidateTelegramLessonCampaignPreview();
+      updateTelegramLessonCampaignFormVisibility();
+    });
+    $('#telegram-lesson-campaign-mode').addEventListener('change', () => {
+      invalidateTelegramLessonCampaignPreview();
+      updateTelegramLessonCampaignFormVisibility();
+    });
+    $('#telegram-lesson-campaign-count').addEventListener('input', invalidateTelegramLessonCampaignPreview);
+    $('#telegram-lesson-campaign-search').addEventListener('input', renderTelegramLessonCampaignStudents);
+    $('#telegram-lesson-campaign-students').addEventListener('change', event => {
+      const input = event.target.closest('[data-telegram-lesson-campaign-student]');
+      if (!input) return;
+      if (input.checked) telegramLessonCampaignSelectedJids.add(input.dataset.telegramLessonCampaignStudent);
+      else telegramLessonCampaignSelectedJids.delete(input.dataset.telegramLessonCampaignStudent);
+      invalidateTelegramLessonCampaignPreview();
+      renderTelegramLessonCampaignStudents();
+    });
+    $('#telegram-lesson-campaign-lessons').addEventListener('change', invalidateTelegramLessonCampaignPreview);
+    $('#telegram-lesson-campaign-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = $('#telegram-lesson-campaign-preview-button');
+      const status = $('#telegram-lesson-campaign-form-status');
+      button.disabled = true;
+      status.textContent = 'Preparing recipient and lesson preview…';
+      invalidateTelegramLessonCampaignPreview();
+      try {
+        const preview = await api('/api/admin/telegram-lesson-campaigns/preview', {
+          method: 'POST',
+          body: JSON.stringify(getTelegramLessonCampaignInput())
+        });
+        telegramLessonCampaignPreviewId = preview.previewId;
+        $('#telegram-lesson-campaign-preview').hidden = false;
+        $('#telegram-lesson-campaign-queue-button').disabled = !preview.canQueue;
+        $('#telegram-lesson-campaign-preview-heading').textContent =
+          preview.total
+            ? `Ready for ${preview.total.toLocaleString()} student${preview.total === 1 ? '' : 's'}`
+            : 'No students are ready for this campaign';
+        $('#telegram-lesson-campaign-preview-summary').textContent =
+          `${preview.candidateCount.toLocaleString()} active student${preview.candidateCount === 1 ? '' : 's'} reviewed; ` +
+          `${preview.excluded.length.toLocaleString()} excluded. Lessons: ${preview.lessonTitles.join(', ')}. ` +
+          'Materials send privately, one student at a time with a 5-second gap. Exercises are graded in order.';
+        $('#telegram-lesson-campaign-preview-list').innerHTML = preview.plans.map(plan =>
+          `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(plan.name)}</strong><small>${escapeHtml(plan.lessonTitles.join(' → '))}</small></div>`
+        ).join('');
+        const excludedDetails = $('#telegram-lesson-campaign-excluded-details');
+        excludedDetails.hidden = preview.excluded.length === 0;
+        $('#telegram-lesson-campaign-excluded-summary').textContent =
+          `${preview.excluded.length.toLocaleString()} student${preview.excluded.length === 1 ? '' : 's'} excluded`;
+        $('#telegram-lesson-campaign-excluded-list').innerHTML = preview.excluded.map(item =>
+          `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(item.name || item.jid)}</strong><small>${escapeHtml(item.reason)}</small></div>`
+        ).join('');
+        status.textContent = 'Review the complete recipient list, lessons, and exclusions before confirming.';
+      } catch (error) {
+        status.textContent = `Could not preview campaign: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $('#telegram-lesson-campaign-queue-button').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const status = $('#telegram-lesson-campaign-form-status');
+      if (!telegramLessonCampaignPreviewId) return;
+      button.disabled = true;
+      status.textContent = 'Queueing Telegram lesson campaign…';
+      try {
+        const result = await api('/api/admin/telegram-lesson-campaigns/queue', {
+          method: 'POST',
+          body: JSON.stringify({ previewId: telegramLessonCampaignPreviewId })
+        });
+        telegramLessonCampaignPreviewId = null;
+        $('#telegram-lesson-campaign-preview').hidden = true;
+        status.textContent =
+          `Campaign queued for ${result.total.toLocaleString()} students. It will send when the Telegram bot is connected.`;
+        await loadTelegramLessonCampaignJobs();
+      } catch (error) {
+        status.textContent = `Could not queue campaign: ${error.message}`;
+        invalidateTelegramLessonCampaignPreview();
+      } finally {
+        button.disabled = !telegramLessonCampaignPreviewId;
+      }
+    });
+    $('#lesson-campaign-active-days').addEventListener('change', () => {
+      invalidateLessonCampaignPreview();
+      loadLessonCampaignOptions({ resetSelection: true }).catch(error =>
+        showError(`Could not refresh active students: ${error.message}`));
+    });
+    $('#lesson-campaign-grade').addEventListener('change', () => {
+      invalidateLessonCampaignPreview();
+      const gradeJids = new Set(lessonCampaignOptions.students
+        .filter(student => student.gradeKey === $('#lesson-campaign-grade').value)
+        .map(student => student.jid));
+      lessonCampaignSelectedJids = new Set(
+        [...lessonCampaignSelectedJids].filter(jid => gradeJids.has(jid))
+      );
+      renderLessonCampaignStudents();
+      renderLessonCampaignLessons();
+    });
+    $('#lesson-campaign-audience').addEventListener('change', () => {
+      invalidateLessonCampaignPreview();
+      updateLessonCampaignFormVisibility();
+    });
+    $('#lesson-campaign-mode').addEventListener('change', () => {
+      invalidateLessonCampaignPreview();
+      updateLessonCampaignFormVisibility();
+    });
+    $('#lesson-campaign-count').addEventListener('input', invalidateLessonCampaignPreview);
+    $('#lesson-campaign-search').addEventListener('input', renderLessonCampaignStudents);
+    $('#lesson-campaign-students').addEventListener('change', event => {
+      const input = event.target.closest('[data-lesson-campaign-student]');
+      if (!input) return;
+      if (input.checked) lessonCampaignSelectedJids.add(input.dataset.lessonCampaignStudent);
+      else lessonCampaignSelectedJids.delete(input.dataset.lessonCampaignStudent);
+      invalidateLessonCampaignPreview();
+      renderLessonCampaignStudents();
+    });
+    $('#lesson-campaign-lessons').addEventListener('change', invalidateLessonCampaignPreview);
+    $('#lesson-campaign-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = $('#lesson-campaign-preview-button');
+      const status = $('#lesson-campaign-form-status');
+      button.disabled = true;
+      status.textContent = 'Preparing recipient and lesson preview…';
+      invalidateLessonCampaignPreview();
+      try {
+        const preview = await api('/api/admin/lesson-campaigns/preview', {
+          method: 'POST',
+          body: JSON.stringify(getLessonCampaignInput())
+        });
+        lessonCampaignPreviewId = preview.previewId;
+        const previewContainer = $('#lesson-campaign-preview');
+        previewContainer.hidden = false;
+        $('#lesson-campaign-preview-heading').textContent =
+          `Ready for ${preview.total.toLocaleString()} student${preview.total === 1 ? '' : 's'}`;
+        $('#lesson-campaign-preview-summary').textContent =
+          `${preview.candidateCount.toLocaleString()} active student${preview.candidateCount === 1 ? '' : 's'} reviewed; ` +
+          `${preview.excluded.length.toLocaleString()} excluded. Lessons: ${preview.lessonTitles.join(', ')}. ` +
+          'Materials send individually with a 5-second gap. Exercises are graded in order.';
+        $('#lesson-campaign-preview-list').innerHTML = preview.plans.slice(0, 100).map(plan =>
+          `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(plan.name)}</strong><small>${escapeHtml(plan.lessonTitles.join(' → '))}</small></div>`
+        ).join('') + (preview.plans.length > 100
+          ? `<small>Showing 100 of ${preview.plans.length.toLocaleString()} students.</small>`
+          : '');
+        const excludedDetails = $('#lesson-campaign-excluded-details');
+        excludedDetails.hidden = preview.excluded.length === 0;
+        $('#lesson-campaign-excluded-summary').textContent =
+          `${preview.excluded.length.toLocaleString()} student${preview.excluded.length === 1 ? '' : 's'} excluded`;
+        $('#lesson-campaign-excluded-list').innerHTML = preview.excluded.slice(0, 100).map(item =>
+          `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(item.name || item.jid)}</strong><small>${escapeHtml(item.reason)}</small></div>`
+        ).join('') + (preview.excluded.length > 100
+          ? `<small>Showing 100 of ${preview.excluded.length.toLocaleString()} exclusions.</small>`
+          : '');
+        status.textContent = 'Review the complete recipient count and exclusions before confirming.';
+      } catch (error) {
+        status.textContent = `Could not preview campaign: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    $('#lesson-campaign-queue-button').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const status = $('#lesson-campaign-form-status');
+      if (!lessonCampaignPreviewId) return;
+      button.disabled = true;
+      status.textContent = 'Queueing lesson campaign…';
+      try {
+        const result = await api('/api/admin/lesson-campaigns/queue', {
+          method: 'POST',
+          body: JSON.stringify({ previewId: lessonCampaignPreviewId })
+        });
+        lessonCampaignPreviewId = null;
+        $('#lesson-campaign-preview').hidden = true;
+        status.textContent =
+          `Campaign queued for ${result.total.toLocaleString()} students. It will send when the WhatsApp agent is connected.`;
+        await loadLessonCampaignJobs();
+      } catch (error) {
+        status.textContent = `Could not queue campaign: ${error.message}`;
+        invalidateLessonCampaignPreview();
+      } finally {
+        button.disabled = false;
+      }
+    });
     $('#manual-schedule-student').addEventListener('change', updateManualScheduleLessons);
     $('#manual-schedule-form').addEventListener('submit', async event => {
       event.preventDefault();
