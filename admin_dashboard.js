@@ -8254,6 +8254,14 @@ export function createAdminDashboardServer({
 
       if (requestUrl.pathname === '/api/admin/progress') {
         const timeZone = requestUrl.searchParams.get('timeZone') || 'UTC';
+        const platformQuery = requestUrl.searchParams.get('platform');
+        if (platformQuery !== null && !['whatsapp', 'telegram'].includes(platformQuery)) {
+          sendJson(res, 400, { error: 'Platform must be whatsapp or telegram.' });
+          return;
+        }
+        const platformFilter = platformQuery === 'whatsapp'
+          ? 'WhatsApp'
+          : platformQuery === 'telegram' ? 'Telegram' : null;
         try {
           const now = Date.now();
           const progress = memoizeDashboardQuery(
@@ -8268,9 +8276,9 @@ export function createAdminDashboardServer({
               return [platform, latest];
             })
           );
-          sendJson(res, 200, {
-            ...progress,
-            students: progress.students.map(student => {
+          const students = progress.students
+            .filter(student => !platformFilter || student.platform === platformFilter)
+            .map(student => {
               const request = latestSkipRequests[student.platform].get(student.jid);
               return {
                 ...student,
@@ -8282,8 +8290,10 @@ export function createAdminDashboardServer({
                     }
                   : null
               };
-            })
-          });
+            });
+          sendJson(res, 200, platformFilter
+            ? { students }
+            : { ...progress, students });
         } catch (error) {
           sendJson(res, 400, { error: error.message });
         }

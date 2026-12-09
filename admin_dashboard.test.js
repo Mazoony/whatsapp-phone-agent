@@ -2050,6 +2050,17 @@ test('dashboard queues validated lesson skips for both platforms and exposes que
   const progress = await progressResponse.json();
   assert.equal(progress.students.find(student => student.platform === 'WhatsApp').skipRequest.status, 'queued');
   assert.equal(progress.students.find(student => student.platform === 'Telegram').skipRequest.status, 'queued');
+  const whatsappProgressResponse = await fetch(
+    `${origin}/api/admin/progress?platform=whatsapp&timeZone=UTC`
+  );
+  assert.equal(whatsappProgressResponse.status, 200);
+  const whatsappProgress = await whatsappProgressResponse.json();
+  assert.deepEqual(whatsappProgress.students.map(student => student.platform), ['WhatsApp']);
+  assert.equal('insights' in whatsappProgress, false);
+  const invalidPlatformResponse = await fetch(
+    `${origin}/api/admin/progress?platform=unknown`
+  );
+  assert.equal(invalidPlatformResponse.status, 400);
   const telegramSkipRequest = JSON.parse(fs.readFileSync(telegramQueueFile, 'utf8'))[0];
   new LessonSkipQueue(telegramQueueFile).complete(telegramSkipRequest.id, 'sent');
 

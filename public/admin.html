@@ -388,6 +388,37 @@
     .sidebar-svg { display: block; width: 20px; height: 20px; flex: 0 0 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .brand strong { display: block; font-size: 16px; letter-spacing: -.3px; }
     .brand small { color: var(--sidebar-muted); font-size: 11px; }
+    .workspace-switcher { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 0 0 22px; padding: 4px; border: 1px solid var(--sidebar-divider); border-radius: 11px; background: var(--sidebar-note-bg); }
+    .workspace-switcher button { min-width: 0; min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--sidebar-muted); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .workspace-switcher button[aria-pressed="true"] { background: var(--sidebar-active-bg); color: var(--sidebar-fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+    .workspace-switcher button:focus-visible { outline: 2px solid var(--sidebar-focus); outline-offset: 2px; }
+    .telegram-sidebar-group, .whatsapp-sidebar-group { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+    .telegram-sidebar-group[hidden],
+    .whatsapp-sidebar-group[hidden] { display: none; }
+    .whatsapp-overview-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .whatsapp-overview-card { min-width: 0; }
+    .whatsapp-overview-card .metric-value { display: block; }
+    .whatsapp-overview-card small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
+    .whatsapp-overview-columns { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 16px; }
+    .whatsapp-activity-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; align-items: end; min-height: 190px; padding: 18px 4px 0; }
+    .whatsapp-activity-day { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; align-items: end; min-width: 0; text-align: center; }
+    .whatsapp-activity-day strong { color: var(--ink); font-size: 11px; }
+    .whatsapp-activity-bar { display: flex; align-items: end; justify-content: center; height: 118px; border-bottom: 1px solid var(--line); }
+    .whatsapp-activity-bar span { display: block; width: min(28px, 70%); height: var(--bar-height); min-height: var(--bar-min-height); border-radius: 6px 6px 0 0; background: var(--green); }
+    .whatsapp-activity-day small { color: var(--muted); font-size: 10px; }
+    .whatsapp-recent-chats { display: grid; gap: 8px; }
+    .whatsapp-recent-chat { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+    .whatsapp-recent-chat:hover { border-color: var(--green); background: var(--paper); }
+    .whatsapp-recent-chat-copy { display: grid; min-width: 0; gap: 4px; }
+    .whatsapp-recent-chat-copy strong, .whatsapp-recent-chat-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .whatsapp-recent-chat-copy small, .whatsapp-recent-chat time { color: var(--muted); font-size: 11px; }
+    .whatsapp-student-name { border: 0; padding: 0; background: none; color: var(--green); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+    .whatsapp-student-name:hover { text-decoration: underline; }
+    .whatsapp-student-phone { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; direction: ltr; text-align: left; }
+    .whatsapp-roster-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+    .whatsapp-roster-pagination span { color: var(--muted); font-size: 11px; }
+    @media (max-width: 900px) { .whatsapp-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .whatsapp-overview-columns { grid-template-columns: 1fr; } }
+    @media (max-width: 520px) { .whatsapp-overview-grid { gap: 8px; } .whatsapp-activity-chart { gap: 4px; } }
     .nav-label { margin-bottom: 10px; padding: 0 10px; color: var(--sidebar-muted); font-size: 10px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; }
     .sidebar-nav { display: grid; justify-items: stretch; gap: 8px; }
     .sidebar-divider { width: 100%; height: 1px; flex: 0 0 1px; margin: 16px 0; background: var(--sidebar-divider); }
@@ -1748,6 +1779,7 @@
       .layout, body.sidebar-collapsed .layout { --sidebar-width: 1fr; grid-template-columns: 1fr; padding-top: 60px; }
       aside#dashboard-sidebar { inset: 0 0 auto; z-index: 5; width: auto; height: 60px; overflow-x: auto; overflow-y: hidden; padding: 10px 13px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
       .brand { margin: 0; padding: 0; } .brand-icon { width: 32px; height: 32px; flex-basis: 32px; } .brand strong { font-size: 13px; }
+      .workspace-switcher { flex: 0 0 auto; grid-template-columns: repeat(2, minmax(82px, 1fr)); margin: 0; }
       body.sidebar-collapsed .brand-copy, body.sidebar-collapsed .nav-text { display: block; }
       .nav-label, .side-note, .sidebar-footer { display: none; }
       .sidebar-nav { display: flex; flex: 0 0 auto; gap: 4px; }
@@ -2341,14 +2373,49 @@
         <div class="brand-icon" aria-hidden="true">
           <svg class="brand-logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M21.944 4.507a1.5 1.5 0 0 0-1.608-.243L2.88 11.44a1.5 1.5 0 0 0 .113 2.823l4.236 1.384 1.855 5.476a1.5 1.5 0 0 0 2.536.578l2.537-2.665 4.544 3.31a1.5 1.5 0 0 0 2.368-.934l2.634-15.48a1.5 1.5 0 0 0-.301-1.415zM9.49 15.16l9.315-8.187-7.434 9.756-.378 3.105-1.503-4.674z"/></svg>
         </div>
-        <div class="brand-copy"><strong>eShool Telegram</strong><small>Learning dashboard</small></div>
+        <div class="brand-copy"><strong>eShool Learning</strong><small>Messaging dashboard</small></div>
       </div>
-      <div class="nav-label">Telegram learning</div>
-      <nav class="sidebar-nav sidebar-main-nav" id="sidebar-main-nav" aria-label="Main dashboard sections"></nav>
-      <div class="sidebar-divider" aria-hidden="true"></div>
-      <div class="nav-label">Management</div>
-      <nav class="sidebar-nav sidebar-secondary-nav" id="sidebar-secondary-nav" aria-label="Management sections"></nav>
-      <div class="side-note"><b>Telegram learning</b>Manage Telegram learners, lesson progress, announcements, and curriculum here.</div>
+      <div class="workspace-switcher" role="group" aria-label="Messaging platform">
+        <button type="button" data-workspace="telegram" aria-pressed="true">Telegram</button>
+        <button type="button" data-workspace="whatsapp" aria-pressed="false">WhatsApp</button>
+      </div>
+      <div class="telegram-sidebar-group" id="telegram-sidebar-group">
+        <div class="nav-label">Telegram learning</div>
+        <nav class="sidebar-nav sidebar-main-nav" id="sidebar-main-nav" aria-label="Telegram dashboard sections"></nav>
+        <div class="sidebar-divider" aria-hidden="true"></div>
+        <div class="nav-label">Management</div>
+        <nav class="sidebar-nav sidebar-secondary-nav" id="sidebar-secondary-nav" aria-label="Telegram management sections"></nav>
+        <div class="side-note"><b>Telegram learning</b>Manage Telegram learners, lesson progress, announcements, and curriculum here.</div>
+      </div>
+      <div class="whatsapp-sidebar-group" id="whatsapp-sidebar-group" hidden>
+        <div class="nav-label">WhatsApp workspace</div>
+        <nav class="sidebar-nav" aria-label="WhatsApp dashboard sections">
+          <button class="nav-item" type="button" data-section="whatsapp" data-href="#section-whatsapp" data-label="WhatsApp overview" data-tooltip="WhatsApp overview" aria-label="WhatsApp overview">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 4a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"></path></svg></span>
+            <span class="nav-text">WhatsApp overview</span>
+          </button>
+          <button class="nav-item" type="button" data-section="whatsapp-students" data-href="#section-whatsapp-students" data-label="Students" data-tooltip="WhatsApp students" aria-label="WhatsApp students">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><circle cx="9" cy="8" r="3"></circle><path d="M3 20v-1a6 6 0 0 1 12 0v1"></path><path d="M16 5.5a3 3 0 0 1 0 5.8M18 14a5 5 0 0 1 3 4.6V20"></path></svg></span>
+            <span class="nav-text">Students</span>
+          </button>
+          <button class="nav-item" type="button" data-section="chats" data-href="#section-chats" data-label="Conversations" data-tooltip="WhatsApp conversations" aria-label="WhatsApp conversations">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 4a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"></path></svg></span>
+            <span class="nav-text">Conversations</span>
+          </button>
+          <button class="nav-item" type="button" data-section="es-contacts" data-href="#section-es-contacts" data-label="Contacts & broadcasts" data-tooltip="WhatsApp contacts and broadcasts" aria-label="WhatsApp contacts and broadcasts">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg></span>
+            <span class="nav-text">Contacts &amp; broadcasts</span>
+          </button>
+          <button class="nav-item" type="button" data-section="agent" data-href="#section-chats" data-label="Agent activity" data-tooltip="WhatsApp agent activity" aria-label="WhatsApp agent activity">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><path d="M12 3v3"></path><rect x="4" y="6" width="16" height="14" rx="3"></rect><path d="M9 12h.01M15 12h.01M9 16h6"></path></svg></span>
+            <span class="nav-text">Agent activity</span>
+          </button>
+          <button class="nav-item" type="button" data-section="scheduled-lessons" data-href="#section-scheduled-lessons" data-label="Scheduled lessons" data-tooltip="WhatsApp scheduled lessons" aria-label="WhatsApp scheduled lessons">
+            <span class="nav-icon" aria-hidden="true"><svg class="sidebar-svg" viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="17" rx="2"></rect><path d="M16 2v4M8 2v4M3 10h18M8 14h3M8 17h6"></path></svg></span>
+            <span class="nav-text">Scheduled lessons</span>
+          </button>
+        </nav>
+      </div>
       <div class="sidebar-footer">
         <div class="sidebar-divider" aria-hidden="true"></div>
         <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-expanded="true" aria-controls="dashboard-sidebar" aria-label="Collapse sidebar" data-tooltip="Collapse sidebar">
@@ -2696,6 +2763,73 @@
         </div>
         <div class="section-heading"><div><h2>Recent chats</h2><p>Most recently active direct conversations.</p></div><button class="refresh" data-go="chats" title="Open chats">→</button></div>
         <div class="panel"><div id="recent-list"></div></div>
+      </section>
+
+      <section class="section" id="section-whatsapp">
+        <div class="section-heading">
+          <div>
+            <h2>WhatsApp workspace</h2>
+            <p>Student activity, conversations, and messaging from the connected WhatsApp agent.</p>
+          </div>
+          <button class="pagination button" id="whatsapp-overview-refresh" type="button">Refresh</button>
+        </div>
+        <div class="whatsapp-overview-grid" aria-live="polite">
+          <article class="metric whatsapp-overview-card"><span class="metric-top">WhatsApp connection</span><strong class="metric-value" id="whatsapp-overview-status">—</strong><small id="whatsapp-overview-status-detail">Open the workspace to load agent status.</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Enrolled students</span><strong class="metric-value" id="whatsapp-overview-students">—</strong><small>WhatsApp lesson progress records</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Direct conversations</span><strong class="metric-value" id="whatsapp-overview-chats">—</strong><small>Saved one-to-one WhatsApp chats</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Active in 24 hours</span><strong class="metric-value" id="whatsapp-overview-active">—</strong><small>Conversations with recent activity</small></article>
+        </div>
+        <div class="whatsapp-overview-columns">
+          <article class="panel">
+            <div class="panel-head"><h3>Student conversations · last 7 days</h3><span>Unique chats per day</span></div>
+            <div class="whatsapp-activity-chart" id="whatsapp-activity-chart" aria-label="WhatsApp student conversations during the last 7 days"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><h3>Recent conversations</h3><button class="pagination button" type="button" data-go="chats">View all</button></div>
+            <div class="whatsapp-recent-chats" id="whatsapp-recent-chats" aria-live="polite"><p class="empty">Open WhatsApp overview to load recent conversations.</p></div>
+          </article>
+        </div>
+        <div class="section-heading"><div><h3>Quick actions</h3><p>Open the WhatsApp tools without leaving this dashboard.</p></div></div>
+        <div class="toolbar">
+          <button class="pagination button" type="button" data-go="whatsapp-students">View students</button>
+          <button class="pagination button" type="button" data-go="agent">Agent status &amp; controls</button>
+          <button class="pagination button" type="button" data-go="es-contacts">Contacts &amp; broadcasts</button>
+          <button class="pagination button" type="button" data-go="scheduled-lessons">Scheduled lessons</button>
+        </div>
+      </section>
+
+      <section class="section" id="section-whatsapp-students">
+        <div class="section-heading">
+          <div><h2>WhatsApp students</h2><p>Lesson progress and messaging activity for WhatsApp learners only. Open a profile to see its activity graph and lesson actions.</p></div>
+          <button class="pagination button" id="whatsapp-students-refresh" type="button">Refresh</button>
+        </div>
+        <div class="panel table-wrap">
+          <div class="progress-filters" aria-label="Filter WhatsApp students">
+            <label for="whatsapp-student-search">Find a student
+              <input id="whatsapp-student-search" type="search" placeholder="Search name, phone, grade, or lesson…" autocomplete="off">
+            </label>
+            <label for="whatsapp-student-status">Lesson status
+              <select id="whatsapp-student-status">
+                <option value="">All statuses</option>
+                <option value="awaiting_task">Awaiting exercise</option>
+                <option value="awaiting_reattempt">Needs another try</option>
+                <option value="completed">Completed</option>
+                <option value="awaiting_content">Waiting for lesson</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <span class="progress-filter-count" id="whatsapp-student-count" aria-live="polite">Open Students to load WhatsApp learners.</span>
+          </div>
+          <table class="progress-table">
+            <thead><tr><th>Student</th><th>Grade</th><th>Current lesson</th><th>Status</th><th>Last activity</th><th>Messages · 30 days</th><th>Active days</th><th></th></tr></thead>
+            <tbody id="whatsapp-student-rows"><tr><td colspan="8" class="empty">Open this section to load WhatsApp students.</td></tr></tbody>
+          </table>
+          <div class="whatsapp-roster-pagination">
+            <button class="pagination button" id="whatsapp-student-previous" type="button" disabled>Previous</button>
+            <span id="whatsapp-student-page">Page 1</span>
+            <button class="pagination button" id="whatsapp-student-next" type="button" disabled>Next</button>
+          </div>
+        </div>
       </section>
 
       <section class="section" id="section-chats" hidden>
@@ -3816,6 +3950,7 @@
   <script>
     const PAGE_SIZE = 30;
     const CONTACT_PAGE_SIZE = 50;
+    const WHATSAPP_STUDENT_PAGE_SIZE = 50;
     const DASHBOARD_THEME_STORAGE_KEY = 'eshool-dashboard-theme';
     const DASHBOARD_PALETTE_STORAGE_KEY = 'eshool-dashboard-palette';
     const themeToggle = document.querySelector('#dashboard-theme-toggle');
@@ -3903,7 +4038,6 @@
     let esActivityName = '';
     let esActivityDays = 30;
     let esActivityWindowEndDate = null;
-    let weeklyChatWindowEndDate = null;
     let telegramClassWindowEndDate = null;
     let progressTrendWindowEndDate = null;
     let paymentCalendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -3993,7 +4127,20 @@
     let scoreMessageDeliveryComplete = false;
     let scoreMessageProgressTimer = null;
     let scoreMessageProgressRefreshing = false;
+    let lastTelegramSection = 'overview';
+    let whatsappProgressStudents = [];
+    let whatsappStudentsOffset = 0;
+    let whatsappLastOverviewRefreshAt = 0;
+    let whatsappLastStudentsRefreshAt = 0;
     const $ = selector => document.querySelector(selector);
+    const WHATSAPP_WORKSPACE_SECTIONS = new Set([
+      'whatsapp',
+      'whatsapp-students',
+      'chats',
+      'agent',
+      'es-contacts',
+      'scheduled-lessons'
+    ]);
     const SIDEBAR_NAV_ITEMS = [
       { key: 'overview', label: 'Overview', href: '#section-overview', icon: 'LayoutDashboard', badge: null, group: 'main' },
       { key: 'progress', label: 'Student progress', href: '#section-progress', icon: 'History', badge: 'progress', group: 'main' },
@@ -5072,18 +5219,31 @@
       });
       let telegramReportLastRefreshAt = Date.now();
       dashboardPollTimer = setInterval(() => {
-        loadOverview().catch(error => showError(`Could not refresh Telegram overview: ${error.message}`));
-        if (document.querySelector('#section-overview').classList.contains('active')) {
-          loadTelegramStats().catch(error =>
-            showError(`Could not refresh Telegram statistics: ${error.message}`));
-          if (Date.now() - telegramReportLastRefreshAt >= 60_000) {
-            telegramReportLastRefreshAt = Date.now();
-            loadTelegramReport().catch(error =>
-              showError(`Could not refresh the Telegram summary report: ${error.message}`));
+        if (document.body.classList.contains('telegram-only')) {
+          loadOverview().catch(error => showError(`Could not refresh Telegram overview: ${error.message}`));
+          if (document.querySelector('#section-overview').classList.contains('active')) {
+            loadTelegramStats().catch(error =>
+              showError(`Could not refresh Telegram statistics: ${error.message}`));
+            if (Date.now() - telegramReportLastRefreshAt >= 60_000) {
+              telegramReportLastRefreshAt = Date.now();
+              loadTelegramReport().catch(error =>
+                showError(`Could not refresh the Telegram summary report: ${error.message}`));
+            }
           }
-        }
-        if (isProgressSectionActive()) {
-          loadProgress().catch(error => showError(`Could not refresh Telegram progress: ${error.message}`));
+          if (isProgressSectionActive()) {
+            loadProgress().catch(error => showError(`Could not refresh Telegram progress: ${error.message}`));
+          }
+        } else {
+          if ($('#section-whatsapp').classList.contains('active') &&
+              Date.now() - whatsappLastOverviewRefreshAt >= 60_000) {
+            loadWhatsappOverview().catch(error =>
+              showError(`Could not refresh WhatsApp overview: ${error.message}`));
+          }
+          if ($('#section-whatsapp-students').classList.contains('active') &&
+              Date.now() - whatsappLastStudentsRefreshAt >= 60_000) {
+            loadWhatsappStudents().catch(error =>
+              showError(`Could not refresh WhatsApp students: ${error.message}`));
+          }
         }
       }, 15000);
       telegramAgentPollTimer = setInterval(() => {
@@ -7607,30 +7767,20 @@
       const timeZone = REPORT_TIME_ZONE;
       const today = getDateKeyInTimeZone(timeZone);
       telegramClassWindowEndDate ||= today;
-      weeklyChatWindowEndDate ||= today;
       if (telegramClassWindowEndDate > today) telegramClassWindowEndDate = today;
-      if (weeklyChatWindowEndDate > today) weeklyChatWindowEndDate = today;
       const classEndDate = telegramClassWindowEndDate;
-      const weeklyEndDate = weeklyChatWindowEndDate;
       const refreshOverview = () => {
         if (classEndDate !== telegramClassWindowEndDate ||
-            weeklyEndDate !== weeklyChatWindowEndDate ||
             !document.querySelector('#section-overview').classList.contains('active')) return;
         return loadOverview().catch(error =>
           showError(`Could not refresh dashboard statistics: ${error.message}`));
       };
       const telegramOverviewOptions = { onCacheRefresh: refreshOverview };
       if (refreshGenderStatistics) telegramOverviewOptions.skipDashboardCache = true;
-      const [data, overview] = await Promise.all([
-        api(`/api/admin/telegram-overview?${new URLSearchParams({
-          timeZone,
-          endDate: classEndDate
-        })}`, telegramOverviewOptions),
-        api(`/api/admin/overview?${new URLSearchParams({
-          timeZone,
-          endDate: weeklyEndDate
-        })}`, { onCacheRefresh: refreshOverview })
-      ]);
+      const data = await api(`/api/admin/telegram-overview?${new URLSearchParams({
+        timeZone,
+        endDate: classEndDate
+      })}`, telegramOverviewOptions);
       $('#metric-telegram-joins').textContent =
         `Joined today ${data.telegramJoinedToday.toLocaleString()} · last 7 calendar days ${data.telegramJoinedLast7Days.toLocaleString()} · ${data.telegramGroupRosterIsFresh ? 'live roster current' : 'roster stale; progress records only'}`;
       setDashboardStat($('#metric-telegram-lessons-completed'), data.telegramLessonsCompleted);
@@ -7653,27 +7803,6 @@
               if (telegramClassWindowEndDate > today) telegramClassWindowEndDate = today;
               loadOverview().catch(error =>
                 showError(`Could not browse Telegram class activity: ${error.message}`));
-            }
-          }
-        );
-      }
-      if (weeklyEndDate === weeklyChatWindowEndDate) {
-        renderWeeklyChatActivity(overview.weeklyChatActivity);
-        configureTimelineNavigation(
-          $('#weekly-chat-chart'),
-          [$('#weekly-chat-chart')],
-          {
-            days: 7,
-            endDate: weeklyEndDate,
-            maxEndDate: today,
-            onNavigate: (direction, dragDays) => {
-              const currentEndDate = weeklyChatWindowEndDate || weeklyEndDate;
-              weeklyChatWindowEndDate = direction === 0
-                ? today
-                : shiftDateKey(currentEndDate, direction * (dragDays || 7));
-              if (weeklyChatWindowEndDate > today) weeklyChatWindowEndDate = today;
-              loadOverview().catch(error =>
-                showError(`Could not browse weekly chat activity: ${error.message}`));
             }
           }
         );
@@ -7713,6 +7842,132 @@
         'aria-label',
         `Gender distribution: ${genderStatistics.female} female (${femalePercent}), ${genderStatistics.male} male (${malePercent}), ${genderStatistics.unknown} not identified (${unknownPercent}) out of ${genderTotal} tracked learners`
       );
+    }
+
+    function renderWhatsappWeeklyActivity(activity) {
+      const container = $('#whatsapp-activity-chart');
+      if (!Array.isArray(activity?.days) || activity.days.length !== 7) {
+        container.textContent = 'Weekly WhatsApp activity is unavailable.';
+        return;
+      }
+      const maximum = Math.max(0, ...activity.days.map(day =>
+        Number.isSafeInteger(day.chats) && day.chats > 0 ? day.chats : 0));
+      container.innerHTML = activity.days.map(day => {
+        const chats = Number.isSafeInteger(day.chats) && day.chats > 0 ? day.chats : 0;
+        const height = maximum ? Math.round(chats / maximum * 100) : 0;
+        return `<div class="whatsapp-activity-day" title="${escapeHtml(day.date)}: ${chats.toLocaleString()} conversations">
+          <strong>${chats.toLocaleString()}</strong>
+          <div class="whatsapp-activity-bar"><span style="--bar-height:${height}%;--bar-min-height:${chats ? 3 : 0}px"></span></div>
+          <small>${escapeHtml(day.day)}</small>
+        </div>`;
+      }).join('');
+    }
+
+    async function loadWhatsappOverview() {
+      if (!$('#section-whatsapp').classList.contains('active')) return;
+      whatsappLastOverviewRefreshAt = Date.now();
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const progressQuery = new URLSearchParams({ timeZone, platform: 'whatsapp' });
+      const [overview, progress, status, recentChats] = await Promise.all([
+        api(`/api/admin/overview?${new URLSearchParams({ timeZone })}`),
+        api(`/api/admin/progress?${progressQuery}`),
+        api('/api/admin/agent-status'),
+        api('/api/admin/chats?offset=0&limit=5&sort=date-desc&read=all')
+      ]);
+      if (!$('#section-whatsapp').classList.contains('active')) return;
+      const students = progress.students;
+      const stateLabels = {
+        connected: 'Connected',
+        connecting: 'Connecting',
+        disconnecting: 'Disconnecting',
+        disconnected: 'Disconnected',
+        unknown: 'Unknown'
+      };
+      $('#whatsapp-overview-status').textContent =
+        stateLabels[status.connectionState] || 'Unknown';
+      $('#whatsapp-overview-status-detail').textContent = status.account?.phoneNumber
+        ? `${status.account.name ? `${status.account.name} · ` : ''}+${status.account.phoneNumber}`
+        : status.lastHeartbeatAt
+          ? `Last status update ${formatDate(status.lastHeartbeatAt)}`
+          : 'WhatsApp agent has not reported its status yet.';
+      setDashboardStat($('#whatsapp-overview-students'), students.length);
+      setDashboardStat($('#whatsapp-overview-chats'), overview.totalChats);
+      setDashboardStat($('#whatsapp-overview-active'), overview.activeToday);
+      renderWhatsappWeeklyActivity(overview.weeklyChatActivity);
+      $('#whatsapp-recent-chats').innerHTML = recentChats.chats.length
+        ? recentChats.chats.map(chat => `
+          <button class="whatsapp-recent-chat" type="button" data-whatsapp-recent-chat="${escapeHtml(chat.jid)}">
+            <span class="whatsapp-recent-chat-copy"><strong>${escapeHtml(chat.name)}</strong><small>${escapeHtml(chat.lastMessage || 'No saved message text')}</small></span>
+            <time>${formatDate(chat.lastActivity)}</time>
+          </button>`).join('')
+        : '<p class="empty">No saved WhatsApp conversations yet.</p>';
+    }
+
+    function renderWhatsappStudents() {
+      const query = $('#whatsapp-student-search').value.trim().toLocaleLowerCase();
+      const statusFilter = $('#whatsapp-student-status').value;
+      const filtered = whatsappProgressStudents.filter(student => {
+        const matchesQuery = !query ||
+          [student.name, student.jid, student.gradeName, student.lessonTitle]
+            .some(value => String(value || '').toLocaleLowerCase().includes(query));
+        const knownStatuses = ['awaiting_task', 'awaiting_reattempt', 'completed', 'awaiting_content'];
+        const matchesStatus = !statusFilter ||
+          (statusFilter === 'other'
+            ? !knownStatuses.includes(student.status)
+            : student.status === statusFilter);
+        return matchesQuery && matchesStatus;
+      });
+      const pageCount = Math.max(1, Math.ceil(filtered.length / WHATSAPP_STUDENT_PAGE_SIZE));
+      whatsappStudentsOffset = Math.min(
+        whatsappStudentsOffset,
+        (pageCount - 1) * WHATSAPP_STUDENT_PAGE_SIZE
+      );
+      const page = Math.floor(whatsappStudentsOffset / WHATSAPP_STUDENT_PAGE_SIZE) + 1;
+      const statusLabels = {
+        awaiting_task: 'Awaiting exercise',
+        awaiting_reattempt: 'Needs another try',
+        awaiting_content: 'Waiting for lesson',
+        completed: 'Completed'
+      };
+      const students = filtered.slice(
+        whatsappStudentsOffset,
+        whatsappStudentsOffset + WHATSAPP_STUDENT_PAGE_SIZE
+      );
+      $('#whatsapp-student-count').textContent =
+        `${filtered.length.toLocaleString()} of ${whatsappProgressStudents.length.toLocaleString()} WhatsApp students`;
+      $('#whatsapp-student-page').textContent = `Page ${page} of ${pageCount}`;
+      $('#whatsapp-student-previous').disabled = whatsappStudentsOffset === 0;
+      $('#whatsapp-student-next').disabled = page >= pageCount;
+      const emptyMessage = whatsappProgressStudents.length === 0
+        ? 'No WhatsApp lesson progress records yet.'
+        : 'No WhatsApp students match these filters.';
+      $('#whatsapp-student-rows').innerHTML = students.length
+        ? students.map(student => `
+          <tr>
+            <td><button class="whatsapp-student-name" type="button" data-open-whatsapp-profile="${escapeHtml(student.jid)}">${escapeHtml(student.name || 'Unnamed student')}</button><small class="whatsapp-student-phone">${escapeHtml(student.jid.split('@')[0])}</small></td>
+            <td>${escapeHtml(student.gradeName || '—')}</td>
+            <td>${escapeHtml(student.lessonTitle || '—')}</td>
+            <td><span class="badge">${escapeHtml(statusLabels[student.status] || student.status || 'Other')}</span></td>
+            <td>${escapeHtml(formatDate(student.lastStudentActivityAt))}</td>
+            <td>${Number(student.incomingMessagesLast30Days || 0).toLocaleString()}</td>
+            <td>${Number(student.activeDaysLast30Days || 0)} / 30</td>
+            <td><button class="pagination button" type="button" data-open-whatsapp-profile="${escapeHtml(student.jid)}">Profile</button></td>
+          </tr>`).join('')
+        : `<tr><td colspan="8" class="empty">${emptyMessage}</td></tr>`;
+    }
+
+    async function loadWhatsappStudents() {
+      if (!$('#section-whatsapp-students').classList.contains('active')) return;
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const { students } = await api(`/api/admin/progress?${new URLSearchParams({
+        timeZone,
+        platform: 'whatsapp'
+      })}`);
+      if (!$('#section-whatsapp-students').classList.contains('active')) return;
+      whatsappProgressStudents = students;
+      whatsappStudentsOffset = 0;
+      whatsappLastStudentsRefreshAt = Date.now();
+      renderWhatsappStudents();
     }
 
     async function loadChats() {
@@ -12419,9 +12674,42 @@
       return new Date(utcMilliseconds).toISOString();
     }
 
+    async function refreshWhatsappWorkspace() {
+      if ($('#section-whatsapp').classList.contains('active')) {
+        await loadWhatsappOverview();
+      } else if ($('#section-whatsapp-students').classList.contains('active')) {
+        await loadWhatsappStudents();
+      } else if ($('#section-chats').classList.contains('active')) {
+        if (handledChatsOnly) {
+          await Promise.all([
+            loadChats(),
+            loadAgentConversation(),
+            loadAgentLogs(),
+            loadAgentQr(),
+            loadAgentMediaActivity(),
+            loadAgentQueue()
+          ]);
+        } else {
+          await loadChats();
+        }
+      } else if ($('#section-es-contacts').classList.contains('active')) {
+        await Promise.all([loadEsContacts(), loadBlockedContacts(), loadBroadcastJobs()]);
+      } else if ($('#section-scheduled-lessons').classList.contains('active')) {
+        await Promise.all([loadScheduledLessons(), loadManualScheduleOptions()]);
+      }
+    }
+
     async function refreshAll({ clearCache = false } = {}) {
       if (clearCache) clearDashboardApiCache();
       showError('');
+      if (!document.body.classList.contains('telegram-only')) {
+        try {
+          await refreshWhatsappWorkspace();
+        } catch (error) {
+          showError(`Could not refresh WhatsApp workspace: ${error.message}`);
+        }
+        return;
+      }
       try {
         await Promise.all([
           loadOverview(),
@@ -12486,15 +12774,16 @@
         scheduledDashboardRefresh = new Set();
         const tasks = [];
         const has = (...names) => names.some(name => changedFiles.has(name));
+        const telegramWorkspaceActive = document.body.classList.contains('telegram-only');
         if (has('student_payment_ledger.json')) verifiedPaymentStudentKeys = null;
-        if (has('telegram_progress.json', 'student_payment_ledger.json')) {
+        if (telegramWorkspaceActive && has('telegram_progress.json', 'student_payment_ledger.json')) {
           tasks.push(refreshSidebarUpdateBadges({
             progress: has('telegram_progress.json'),
             payments: has('student_payment_ledger.json')
           }));
         }
 
-        if (has('telegram_progress.json', 'lessons.json')) {
+        if (telegramWorkspaceActive && has('telegram_progress.json', 'lessons.json')) {
           tasks.push(loadOverview());
           if (document.querySelector('#section-overview').classList.contains('active')) {
             tasks.push(loadTelegramStats());
@@ -12508,7 +12797,7 @@
             tasks.push(loadCurriculumOverview());
           }
         }
-        if (has(
+        if (telegramWorkspaceActive && has(
           'telegram_progress.json',
           'lessons.json',
           'telegram_student_genders.json',
@@ -12517,11 +12806,11 @@
         ) && document.querySelector('#section-overview').classList.contains('active')) {
           tasks.push(loadTelegramReport());
         }
-        if (has('telegram_dashboard_chat_replies.json') &&
+        if (telegramWorkspaceActive && has('telegram_dashboard_chat_replies.json') &&
             document.querySelector('#section-student-chat').classList.contains('active')) {
           tasks.push(loadTelegramStudentChat({ silent: true }));
         }
-        if (has('telegram_lesson_skip_requests.json')) {
+        if (telegramWorkspaceActive && has('telegram_lesson_skip_requests.json')) {
           if (isProgressSectionActive()) {
             tasks.push(loadProgress());
           }
@@ -12529,15 +12818,16 @@
             tasks.push(loadTelegramUpdateQueue());
           }
         }
-        if (has('student_payment_ledger.json', 'historical_payment_receipts.json') &&
+        if (telegramWorkspaceActive &&
+            has('student_payment_ledger.json', 'historical_payment_receipts.json') &&
             document.querySelector('#section-payment-ledger').classList.contains('active')) {
           tasks.push(loadPaymentLedger());
         }
-        if (has('student_payment_ledger.json') &&
+        if (telegramWorkspaceActive && has('student_payment_ledger.json') &&
             document.querySelector('#section-telegram-broadcast').classList.contains('active')) {
           tasks.push(loadTelegramUserBroadcasts());
         }
-        if (has('student_payment_ledger.json') &&
+        if (telegramWorkspaceActive && has('student_payment_ledger.json') &&
             (isProgressSectionActive() ||
               document.querySelector('#section-student-chat').classList.contains('active'))) {
           tasks.push(loadProgress());
@@ -12550,18 +12840,18 @@
             tasks.push(loadEsContacts());
           }
         }
-        if (has('telegram_agent_status.json')) tasks.push(loadTelegramAgentStatus());
-        if (has('telegram_agent.log')) tasks.push(loadTelegramAgentLogs());
-        if (has('telegram_update_queue.json', 'telegram_agent_control.json')) {
+        if (telegramWorkspaceActive && has('telegram_agent_status.json')) tasks.push(loadTelegramAgentStatus());
+        if (telegramWorkspaceActive && has('telegram_agent.log')) tasks.push(loadTelegramAgentLogs());
+        if (telegramWorkspaceActive && has('telegram_update_queue.json', 'telegram_agent_control.json')) {
           tasks.push(loadTelegramUpdateQueue());
         }
-        if (has('telegram_agent_media_activity.json')) {
+        if (telegramWorkspaceActive && has('telegram_agent_media_activity.json')) {
           tasks.push(loadTelegramAgentMediaActivity());
           if (isProgressSectionActive()) {
             tasks.push(loadProgress());
           }
         }
-        if (has('telegram_user_broadcast_state.json')) {
+        if (telegramWorkspaceActive && has('telegram_user_broadcast_state.json')) {
           if (document.querySelector('#section-overview').classList.contains('active')) {
             tasks.push(loadTelegramStats());
           }
@@ -12569,7 +12859,7 @@
             tasks.push(loadProgress());
           }
         }
-        if (has('telegram_user_broadcasts.json', 'telegram_user_broadcast_state.json')) {
+        if (telegramWorkspaceActive && has('telegram_user_broadcasts.json', 'telegram_user_broadcast_state.json')) {
           tasks.push(loadTelegramUserBroadcasts());
         }
         if (tasks.length === 0) return;
@@ -12580,7 +12870,20 @@
       }, 100);
     }
 
+    function setActiveWorkspace(workspace) {
+      const isWhatsapp = workspace === 'whatsapp';
+      document.body.classList.toggle('telegram-only', !isWhatsapp);
+      $('#telegram-sidebar-group').hidden = isWhatsapp;
+      $('#whatsapp-sidebar-group').hidden = !isWhatsapp;
+      document.querySelectorAll('[data-workspace]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.workspace === workspace));
+      });
+    }
+
     function activateSection(name, { refreshProgress = true } = {}) {
+      const isWhatsapp = WHATSAPP_WORKSPACE_SECTIONS.has(name);
+      setActiveWorkspace(isWhatsapp ? 'whatsapp' : 'telegram');
+      if (!isWhatsapp) lastTelegramSection = name;
       renderSidebarUpdateDetails(name, getUnreadSidebarUpdateDetails(name));
       markSidebarUpdatesRead(name);
       document.querySelectorAll('.nav-item').forEach(button => {
@@ -12611,15 +12914,29 @@
       if (name === 'scheduled-lessons') {
         loadScheduledLessons().catch(error => showError(`Could not load scheduled lessons: ${error.message}`));
       }
+      if (name === 'whatsapp') {
+        loadWhatsappOverview().catch(error =>
+          showError(`Could not load WhatsApp overview: ${error.message}`));
+      }
+      if (name === 'whatsapp-students') {
+        loadWhatsappStudents().catch(error =>
+          showError(`Could not load WhatsApp students: ${error.message}`));
+      }
+      if (name === 'es-contacts') {
+        Promise.all([loadEsContacts(), loadBlockedContacts(), loadBroadcastJobs()])
+          .catch(error => showError(`Could not load WhatsApp contacts and broadcasts: ${error.message}`));
+      }
       if (name === 'telegram-broadcast') {
         loadTelegramUserBroadcasts().catch(error =>
           showError(`Could not load Telegram announcement status: ${error.message}`));
       }
       const titles = {
         overview: ['Telegram overview', 'Monitor bot status, learners, and lesson progress.'],
-        chats: ['Chats', 'Search and review locally saved conversations.'],
+        whatsapp: ['WhatsApp workspace', 'A dedicated workspace for WhatsApp students and learning activity.'],
+        'whatsapp-students': ['WhatsApp students', 'Review WhatsApp-only lesson progress and individual activity.'],
+        chats: ['WhatsApp conversations', 'Search and review locally saved WhatsApp conversations.'],
         agent: ['WhatsApp agent', 'A readable live view of incoming messages and the agent’s replies, alongside its terminal log.'],
-        'es-contacts': ['Es contacts', 'Review Es contacts synced from your phone book.'],
+        'es-contacts': ['WhatsApp contacts & broadcasts', 'Manage synced contacts and send WhatsApp messages to selected recipients.'],
         progress: ['Student progress', 'Review students and their current lesson status.'],
         'score-distribution': ['Exercise score distribution', 'See students grouped by their cumulative exercise score.'],
         'student-chat': ['Students chat', 'View and reply to Telegram students’ private chats.'],
@@ -13302,6 +13619,53 @@
         }
       });
     });
+    document.querySelectorAll('[data-workspace]').forEach(button => {
+      button.addEventListener('click', () => {
+        activateSection(button.dataset.workspace === 'whatsapp' ? 'whatsapp' : lastTelegramSection);
+      });
+    });
+    $('#whatsapp-overview-refresh').addEventListener('click', () => {
+      loadWhatsappOverview().catch(error =>
+        showError(`Could not refresh WhatsApp overview: ${error.message}`));
+    });
+    $('#whatsapp-recent-chats').addEventListener('click', event => {
+      const button = event.target.closest('[data-whatsapp-recent-chat]');
+      if (!button) return;
+      activeChatsOnly = false;
+      handledChatsOnly = false;
+      offset = 0;
+      $('#search').value = '';
+      activateSection('chats');
+      loadConversation(button.dataset.whatsappRecentChat).catch(error =>
+        showError(`Could not open WhatsApp conversation: ${error.message}`));
+    });
+    $('#whatsapp-student-search').addEventListener('input', () => {
+      whatsappStudentsOffset = 0;
+      renderWhatsappStudents();
+    });
+    $('#whatsapp-student-status').addEventListener('change', () => {
+      whatsappStudentsOffset = 0;
+      renderWhatsappStudents();
+    });
+    $('#whatsapp-student-previous').addEventListener('click', () => {
+      whatsappStudentsOffset = Math.max(0, whatsappStudentsOffset - WHATSAPP_STUDENT_PAGE_SIZE);
+      renderWhatsappStudents();
+    });
+    $('#whatsapp-student-next').addEventListener('click', () => {
+      whatsappStudentsOffset += WHATSAPP_STUDENT_PAGE_SIZE;
+      renderWhatsappStudents();
+    });
+    $('#whatsapp-student-rows').addEventListener('click', event => {
+      const button = event.target.closest('[data-open-whatsapp-profile]');
+      if (!button) return;
+      const student = whatsappProgressStudents.find(item =>
+        item.jid === button.dataset.openWhatsappProfile);
+      if (student) openProgressProfile(student);
+    });
+    $('#whatsapp-students-refresh').addEventListener('click', () => {
+      loadWhatsappStudents().catch(error =>
+        showError(`Could not refresh WhatsApp students: ${error.message}`));
+    });
     $('#load-earlier-messages').addEventListener('click', () => {
       loadEarlierConversationMessages();
     });
@@ -13576,7 +13940,11 @@
             throw new Error('Contact update is taking longer than expected. Try again shortly.');
           }
         } while (status.status !== 'completed');
-        await Promise.all([loadEsContacts(), loadOverview(), loadWorkbookStatus()]);
+        const refreshTasks = [loadEsContacts()];
+        if (document.body.classList.contains('telegram-only')) {
+          refreshTasks.push(loadOverview(), loadWorkbookStatus());
+        }
+        await Promise.all(refreshTasks);
         const updatedAt = new Intl.DateTimeFormat(undefined, {
           hour: 'numeric',
           minute: '2-digit',

@@ -8,6 +8,36 @@ export function getPhoneJid(...jids) {
   return jids.find(jid => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net')) || null;
 }
 
+export function getWhatsAppMessageJids(key) {
+  const chatJid = key?.remoteJid;
+  if (typeof chatJid !== 'string' || !chatJid) return null;
+
+  if (!chatJid.endsWith('@g.us')) {
+    const alternateJid = key.remoteJidAlt || '';
+    return {
+      chatJid,
+      jid: chatJid,
+      alternateJid,
+      phoneJid: getPhoneJid(chatJid, alternateJid),
+      isGroup: false
+    };
+  }
+
+  const participants = [key.participantAlt, key.participant]
+    .filter(jid => typeof jid === 'string');
+  const phoneJid = getPhoneJid(...participants);
+  const jid = phoneJid || participants.find(value => value.endsWith('@lid'));
+  if (!jid) return null;
+
+  return {
+    chatJid,
+    jid,
+    alternateJid: participants.find(value => value !== jid) || '',
+    phoneJid,
+    isGroup: true
+  };
+}
+
 export function buildContactInsertArgs(phoneJid, name) {
   if (!phoneJid || !phoneJid.endsWith('@s.whatsapp.net')) return null;
 

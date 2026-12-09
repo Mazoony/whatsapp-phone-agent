@@ -8,7 +8,13 @@ import makeWASocket, {
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
 import path from 'path';
-import { buildContactInsertArgs, getPhoneJid, isTermuxAndroid, openContactInsert } from '../../phonebook.js';
+import {
+  buildContactInsertArgs,
+  getPhoneJid,
+  getWhatsAppMessageJids,
+  isTermuxAndroid,
+  openContactInsert
+} from '../../phonebook.js';
 import { sendHumanizedMessage } from '../../humanization.js';
 import { config, resolveStudentGrade } from '../../config.js';
 import { historyManager } from '../../history.js';
@@ -694,12 +700,12 @@ async function startAgent() {
       if (isDuplicateIncomingMessage(msg)) continue;
       // 1. Ignore if message has no payload or is a status update
       if (!msg.message) continue;
-      const jid = msg.key.remoteJid;
-      if (!jid || jid === 'status@broadcast') continue;
-      const alternateJid = msg.key.remoteJidAlt || '';
-      const phoneJid = getPhoneJid(jid, alternateJid);
+      const chatJid = msg.key.remoteJid;
+      if (!chatJid || chatJid === 'status@broadcast') continue;
+      const isGroupChat = chatJid.endsWith('@g.us');
+      const messageJids = getWhatsAppMessageJids(msg.key);
       try {
-        whatsappChatActivityStore.recordMessage(jid, msg.messageTimestamp);
+        whatsappChatActivityStore.recordMessage(chatJid, msg.messageTimestamp);
       } catch (error) {
         console.error('[WhatsApp Chat Activity] Could not save message timestamp:', error.message);
       }
@@ -707,24 +713,29 @@ async function startAgent() {
       // 2. Save messages sent by the account owner.
       if (msg.key.fromMe) {
         const text = getWhatsAppMessageText(normalizeMessageContent(msg.message));
-        if (text && !jid.endsWith('@g.us')) {
+        if (text && !isGroupChat && messageJids) {
           historyManager.addMessage(
-            jid,
+            messageJids.jid,
             'agent',
             text,
             normalizeWhatsAppTimestamp(msg.messageTimestamp),
             msg.pushName || '',
             msg.key.id,
-            phoneJid
+            messageJids.phoneJid
           );
         }
         continue;
       }
 
       // 3. Ignore group chats if configured
-      if (config.ignoreGroups && jid.endsWith('@g.us')) {
+      if (config.ignoreGroups && isGroupChat) {
         continue;
       }
+      if (!messageJids) {
+        console.warn(`[WhatsApp] Skipped group message from ${chatJid}: no private participant JID was provided.`);
+        continue;
+      }
+      const { jid, alternateJid, phoneJid } = messageJids;
 
       // 4. Check whitelist / blacklist
       const senderNumber = phoneJid
