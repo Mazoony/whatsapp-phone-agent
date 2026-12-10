@@ -2160,6 +2160,58 @@ test('Telegram lesson campaign queue records delivery progress and honors cancel
   assert.equal(cancelled.sent, 0);
 });
 
+test('Telegram recurring campaigns queue fresh next lessons and skip busy students', async t => {
+  const { agent, directory } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const now = Date.now();
+  agent.progress[studentKey].lastActivityAt = new Date(now).toISOString();
+  agent.progress[studentKey].activityTimestamps = [new Date(now).toISOString()];
+  agent.saveProgress();
+  const requestsFile = path.join(directory, 'recurring-campaigns.json');
+  const schedulesFile = path.join(directory, 'recurring-campaign-schedules.json');
+  agent.lessonCampaignRequestsFile = requestsFile;
+  agent.lessonCampaignSchedulesFile = schedulesFile;
+  fs.writeFileSync(requestsFile, '[]');
+  fs.writeFileSync(schedulesFile, JSON.stringify({
+    schedules: [{
+      id: 'daily-next-lesson',
+      input: {
+        activeDays: 7,
+        gradeKey: 'grade_3_secondary',
+        audience: 'all-active',
+        jids: [],
+        mode: 'next',
+        lessonCount: 1
+      },
+      frequency: 'daily',
+      time: '18:00',
+      weekday: null,
+      timeZone: 'Africa/Khartoum',
+      nextRunAt: new Date(now - 1000).toISOString(),
+      status: 'active'
+    }]
+  }));
+
+  assert.equal(await agent.processDueLessonCampaignSchedules(now), true);
+  const requests = JSON.parse(fs.readFileSync(requestsFile, 'utf8'));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].recipients[0].jid, studentKey);
+  assert.deepEqual(requests[0].recipients[0].lessonIds, ['lesson_1']);
+  const firstScheduleState = JSON.parse(fs.readFileSync(schedulesFile, 'utf8'));
+  assert.equal(firstScheduleState.schedules[0].lastRun.status, 'queued');
+  assert.ok(Date.parse(firstScheduleState.schedules[0].nextRunAt) > now);
+
+  agent.progress[studentKey].status = 'awaiting_task';
+  agent.saveProgress();
+  const laterNow = now + 2000;
+  firstScheduleState.schedules[0].nextRunAt = new Date(laterNow - 1000).toISOString();
+  fs.writeFileSync(schedulesFile, JSON.stringify(firstScheduleState));
+  assert.equal(await agent.processDueLessonCampaignSchedules(laterNow), true);
+  assert.equal(JSON.parse(fs.readFileSync(requestsFile, 'utf8')).length, 1);
+  const skippedScheduleState = JSON.parse(fs.readFileSync(schedulesFile, 'utf8'));
+  assert.equal(skippedScheduleState.schedules[0].lastRun.status, 'skipped');
+});
+
 test('Telegram uses admin lesson edits when delivering the next lesson without restarting', async t => {
   let shouldApplyEdit = false;
   const { agent, sent } = createFixture(t, {

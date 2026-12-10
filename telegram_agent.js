@@ -45,6 +45,16 @@ import {
 } from './telegram_update_queue.js';
 import { isExplicitPaidClaim } from './contact_payment_labels.js';
 import {
+  MAX_TELEGRAM_LESSON_CAMPAIGN_LESSONS,
+  MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS,
+  resolveTelegramLessonCampaignPlans
+} from './telegram_lesson_campaigns.js';
+import {
+  getNextTelegramLessonCampaignRunAt,
+  TELEGRAM_LESSON_CAMPAIGN_TIME_ZONE,
+  validateTelegramLessonCampaignRecurrence
+} from './telegram_lesson_campaign_schedule.js';
+import {
   buildTelegramConfirmedNameGenderLookup,
   getTelegramStudentGender,
   inferTelegramGenderFromMessage,
@@ -83,6 +93,8 @@ const DEFAULT_PROGRESS_FILE = path.join(DATA_DIR, 'telegram_progress.json');
 const DEFAULT_OFFSET_FILE = path.join(DATA_DIR, 'telegram_update_offset.json');
 const TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE = path.join(DATA_DIR, 'telegram_lesson_campaigns.json');
 const TELEGRAM_LESSON_CAMPAIGN_STATE_FILE = path.join(DATA_DIR, 'telegram_lesson_campaign_state.json');
+const TELEGRAM_LESSON_CAMPAIGN_SCHEDULES_FILE =
+  path.join(DATA_DIR, 'telegram_lesson_campaign_schedules.json');
 const TELEGRAM_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const TELEGRAM_PAYMENT_REMINDER_LESSONS = 5;
 const TELEGRAM_MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
@@ -652,6 +664,7 @@ export class TelegramLessonAgent {
     progressFile = DEFAULT_PROGRESS_FILE,
     lessonCampaignRequestsFile = TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE,
     lessonCampaignStateFile = TELEGRAM_LESSON_CAMPAIGN_STATE_FILE,
+    lessonCampaignSchedulesFile = TELEGRAM_LESSON_CAMPAIGN_SCHEDULES_FILE,
     lessonCampaignSendIntervalMs = TELEGRAM_LESSON_CAMPAIGN_SEND_INTERVAL_MS,
     defaultGrade = config.defaultStudentGrade,
     maxVideoBytes = TELEGRAM_MAX_VIDEO_BYTES,
@@ -681,6 +694,7 @@ export class TelegramLessonAgent {
     this.progressFile = progressFile;
     this.lessonCampaignRequestsFile = lessonCampaignRequestsFile;
     this.lessonCampaignStateFile = lessonCampaignStateFile;
+    this.lessonCampaignSchedulesFile = lessonCampaignSchedulesFile;
     this.lessonCampaignSendIntervalMs = lessonCampaignSendIntervalMs;
     this.defaultGrade = defaultGrade;
     if (!classGroups || typeof classGroups !== 'object' || Array.isArray(classGroups)) {
@@ -710,6 +724,7 @@ export class TelegramLessonAgent {
     this.processingAnswerReminders = false;
     this.processingMediaRetries = false;
     this.processingLessonCampaigns = false;
+    this.processingLessonCampaignSchedules = false;
     this.progress = readJsonFile(progressFile, {});
     if (!this.progress || typeof this.progress !== 'object' || Array.isArray(this.progress)) {
       throw new Error(`Invalid Telegram lesson progress in ${progressFile}.`);
@@ -2193,6 +2208,232 @@ export class TelegramLessonAgent {
       throw new Error(`Invalid Telegram lesson campaign state in ${this.lessonCampaignStateFile}.`);
     }
     return state;
+  }
+
+  readLessonCampaignSchedules() {
+    const schedules = readJsonFile(this.lessonCampaignSchedulesFile, { schedules: [] });
+    if (!schedules || typeof schedules !== 'object' || Array.isArray(schedules) ||
+        !Array.isArray(schedules.schedules)) {
+      throw new Error(
+        `Invalid Telegram lesson campaign schedules in ${this.lessonCampaignSchedulesFile}.`
+      );
+    }
+    return schedules;
+  }
+
+  buildRecurringLessonCampaignPlans(input, now) {
+    this.lessonManager.refreshLessonsConfig?.();
+    const activeDays = input.activeDays;
+    if (!Number.isInteger(activeDays) || activeDays < 1 || activeDays > 365) {
+      throw new Error('Recurring campaign active days must be a whole number from 1 to 365.');
+    }
+    if (input.mode !== 'next' ||
+        !Number.isInteger(input.lessonCount) ||
+        input.lessonCount < 1 ||
+        input.lessonCount > MAX_TELEGRAM_LESSON_CAMPAIGN_LESSONS) {
+      throw new Error(
+        `Recurring campaigns must use between 1 and ${MAX_TELEGRAM_LESSON_CAMPAIGN_LESSONS} next lessons.`
+      );
+    }
+    if (typeof input.gradeKey !== 'string' || !input.gradeKey.trim() ||
+        !['all-active', 'selected'].includes(input.audience)) {
+      throw new Error('Recurring campaign grade or audience is invalid.');
+    }
+    if (input.audience === 'selected' &&
+        (!Array.isArray(input.jids) ||
+         input.jids.length < 1 ||
+         input.jids.length > MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS ||
+         input.jids.some(jid => typeof jid !== 'string') ||
+         new Set(input.jids).size !== input.jids.length)) {
+      throw new Error('Recurring campaign student selection is invalid.');
+    }
+    const gradeLessons = this.lessonManager.lessonsConfig[input.gradeKey]?.lessons;
+    if (!Array.isArray(gradeLessons) || !gradeLessons.length) {
+      throw new Error('The recurring campaign grade has no sequential lessons.');
+    }
+    const lessonsByGrade = {
+      [input.gradeKey]: gradeLessons.map(lesson => {
+        let ready = false;
+        if (lesson.hasExercise !== false &&
+            isReadyLesson(lesson) &&
+            Array.isArray(lesson.answerKey) &&
+            lesson.answerKey.length) {
+          try {
+            const stats = fs.statSync(this.videoPathResolver(lesson.videoFile));
+            ready = stats.isFile() && stats.size > 0 && stats.size <= this.maxVideoBytes;
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+          }
+        }
+        return { id: lesson.id, title: lesson.title || lesson.id, ready };
+      })
+    };
+    const cutoff = now - activeDays * 24 * 60 * 60 * 1000;
+    const selectedJids = input.audience === 'selected'
+      ? new Set(input.jids)
+      : null;
+    const byUserId = new Map();
+    for (const [jid, progress] of Object.entries(this.progress)) {
+      const match = /^telegram:(-?\d+):(\d+)$/.exec(jid);
+      if (!match || !progress || typeof progress !== 'object') continue;
+      const timestamps = [
+        progress.lastActivityAt,
+        ...(Array.isArray(progress.activityTimestamps) ? progress.activityTimestamps : [])
+      ].map(value => Date.parse(value || '')).filter(Number.isFinite);
+      const lastIncomingAt = timestamps.length ? Math.max(...timestamps) : null;
+      if (lastIncomingAt === null || lastIncomingAt < cutoff || lastIncomingAt > now) continue;
+      if (selectedJids && !selectedJids.has(jid)) continue;
+      const gradeKey = progress.grade || this.groupGrades.get(match[1]) || this.defaultGrade;
+      if (gradeKey !== input.gradeKey) continue;
+      const privateChatId = typeof progress.telegramPrivateChatId === 'string' ||
+        typeof progress.telegramPrivateChatId === 'number'
+        ? String(progress.telegramPrivateChatId).trim()
+        : '';
+      const student = {
+        jid,
+        name: progress.name ||
+          (progress.telegramUsername ? `@${progress.telegramUsername}` : `Telegram user ${match[2]}`),
+        gradeKey,
+        privateChatId: /^\d+$/.test(privateChatId) ? privateChatId : '',
+        botBlocked: isTelegramPrivateChatBlocked(privateChatId, this.blockedRecipientsFile),
+        progress,
+        lastIncomingAt
+      };
+      const previous = byUserId.get(match[2]);
+      if (!previous || student.lastIncomingAt > previous.lastIncomingAt) {
+        byUserId.set(match[2], student);
+      }
+    }
+    const students = [...byUserId.values()];
+    const result = resolveTelegramLessonCampaignPlans({
+      students,
+      gradeKey: input.gradeKey,
+      lessonsByGrade,
+      mode: 'next',
+      lessonCount: input.lessonCount
+    });
+    if (result.plans.length > MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS) {
+      throw new Error(
+        `This recurring campaign has more than ${MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS} eligible students.`
+      );
+    }
+    const titlesById = new Map(gradeLessons.map(lesson => [lesson.id, lesson.title || lesson.id]));
+    return {
+      candidateCount: students.length,
+      excludedCount: result.excluded.length,
+      plans: result.plans.map(plan => ({
+        ...plan,
+        lessonTitles: plan.lessonIds.map(id => titlesById.get(id) || id)
+      })),
+      lessonTitles: [...new Set(result.plans.flatMap(plan =>
+        plan.lessonIds.map(id => titlesById.get(id) || id)))]
+    };
+  }
+
+  async processDueLessonCampaignSchedules(now = Date.now()) {
+    if (this.processingLessonCampaignSchedules) return false;
+    this.processingLessonCampaignSchedules = true;
+    try {
+      const state = this.readLessonCampaignSchedules();
+      const schedule = state.schedules.find(item => {
+        if (item.status !== 'active') return false;
+        if (typeof item.nextRunAt !== 'string' ||
+            !Number.isFinite(Date.parse(item.nextRunAt))) {
+          throw new Error('An active recurring Telegram campaign has an invalid next run time.');
+        }
+        validateTelegramLessonCampaignRecurrence(item);
+        return Date.parse(item.nextRunAt) <= now;
+      });
+      if (!schedule) return false;
+      const recurrence = validateTelegramLessonCampaignRecurrence(schedule);
+      const scheduledAt = schedule.nextRunAt;
+      const recurrenceKey = `${schedule.id}:${scheduledAt}`;
+      const requests = this.readLessonCampaignRequests();
+      const existing = requests.find(request => request.recurrenceKey === recurrenceKey);
+      let runResult;
+      if (existing) {
+        runResult = {
+          status: 'queued',
+          jobId: existing.id,
+          total: existing.recipients.length,
+          candidateCount: existing.telegramLessonCampaign.candidateCount,
+          excludedCount: existing.telegramLessonCampaign.excludedCount
+        };
+      } else {
+        try {
+          const plan = this.buildRecurringLessonCampaignPlans(schedule.input, now);
+          if (!plan.plans.length) {
+            runResult = {
+              status: 'skipped',
+              total: 0,
+              candidateCount: plan.candidateCount,
+              excludedCount: plan.excludedCount,
+              reason: 'No eligible students were ready at the scheduled time.'
+            };
+          } else {
+            const id = randomUUID();
+            const job = {
+              id,
+              recurrenceKey,
+              telegramLessonCampaign: {
+                gradeKey: schedule.input.gradeKey,
+                mode: 'next',
+                lessonTitles: plan.lessonTitles,
+                candidateCount: plan.candidateCount,
+                excludedCount: plan.excludedCount,
+                recurrenceScheduleId: schedule.id,
+                scheduledAt
+              },
+              recipients: plan.plans,
+              createdAt: new Date(now).toISOString(),
+              cancelled: false
+            };
+            requests.push(job);
+            saveJsonAtomically(this.lessonCampaignRequestsFile, requests);
+            runResult = {
+              status: 'queued',
+              jobId: id,
+              total: job.recipients.length,
+              candidateCount: plan.candidateCount,
+              excludedCount: plan.excludedCount
+            };
+          }
+        } catch (error) {
+          runResult = {
+            status: 'failed',
+            total: 0,
+            candidateCount: 0,
+            excludedCount: 0,
+            reason: error.message
+          };
+        }
+      }
+      schedule.lastRun = {
+        scheduledAt,
+        completedAt: new Date(now).toISOString(),
+        ...runResult
+      };
+      schedule.nextRunAt = getNextTelegramLessonCampaignRunAt({
+        after: now,
+        ...recurrence,
+        timeZone: schedule.timeZone || TELEGRAM_LESSON_CAMPAIGN_TIME_ZONE
+      });
+      schedule.updatedAt = new Date(now).toISOString();
+      saveJsonAtomically(this.lessonCampaignSchedulesFile, state);
+      if (runResult.status === 'failed') {
+        this.logger.error(
+          `[Telegram lesson campaign schedule] ${schedule.id} failed: ${runResult.reason}`
+        );
+      } else {
+        this.logger.info(
+          `[Telegram lesson campaign schedule] ${schedule.id}: ${runResult.status}` +
+          `${runResult.total ? ` for ${runResult.total} students` : ''}.`
+        );
+      }
+      return true;
+    } finally {
+      this.processingLessonCampaignSchedules = false;
+    }
   }
 
   saveLessonCampaignJobState(state, jobId, jobState) {
@@ -4057,8 +4298,14 @@ export async function startTelegramPolling({
     agent.processPendingLessonCampaigns?.().catch(error =>
       logger.error(`[Telegram] Lesson campaign queue processing failed: ${error.message}`));
   }, 1000);
+  const lessonCampaignScheduleTimer = setInterval(() => {
+    agent.processDueLessonCampaignSchedules?.().catch(error =>
+      logger.error(`[Telegram] Recurring lesson campaign processing failed: ${error.message}`));
+  }, 1000);
   agent.processPendingLessonCampaigns?.().catch(error =>
     logger.error(`[Telegram] Lesson campaign queue processing failed: ${error.message}`));
+  agent.processDueLessonCampaignSchedules?.().catch(error =>
+    logger.error(`[Telegram] Recurring lesson campaign processing failed: ${error.message}`));
   const answerReminderTimer = setInterval(() => {
     agent.processDueLessonAnswerReminders?.().catch(error =>
       logger.error(`[Telegram] Lesson answer reminder processing failed: ${error.message}`));
@@ -4163,6 +4410,7 @@ export async function startTelegramPolling({
   } finally {
     clearInterval(lessonSkipTimer);
     clearInterval(lessonCampaignTimer);
+    clearInterval(lessonCampaignScheduleTimer);
     clearInterval(answerReminderTimer);
     clearInterval(motivationTimer);
     clearInterval(mediaRetryTimer);

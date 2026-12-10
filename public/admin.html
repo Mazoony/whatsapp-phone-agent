@@ -36,6 +36,15 @@
       --gender-unknown: #87948e;
       --chart-blue: #5278c7;
       --chart-purple: #8e55b9;
+      --line-chart-surface: #25272f;
+      --line-chart-border: #30333c;
+      --line-chart-grid: #3a3d46;
+      --line-chart-label: #858a99;
+      --line-chart-text: #e7e9ef;
+      --line-chart-primary: #f5a064;
+      --line-chart-comparison: #858692;
+      --line-chart-tertiary: #78a7c7;
+      --line-chart-quaternary: #b19ac9;
       --badge-bg: #dcefe4;
       --badge-ink: #286442;
       --sidebar-bg: #17362e;
@@ -707,35 +716,43 @@
     .weekly-chat-panel { padding: 18px; border-radius: 14px; }
     .weekly-chat-panel h2 { margin: 0; font-size: 14px; }
     .weekly-chat-panel p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
-    .weekly-chat-chart { position: relative; overflow-x: auto; margin-top: 10px; padding: 9px 8px 4px; border: 1px solid #e8eeea; border-radius: 12px; background: linear-gradient(180deg, #fff 0%, #fbfdfb 100%); }
+    .weekly-chat-chart { position: relative; overflow-x: auto; margin-top: 10px; padding: 9px 8px 4px; border: 1px solid var(--line-chart-border); border-radius: 12px; background: var(--line-chart-surface); color: var(--line-chart-text); }
     .weekly-chat-chart svg { display: block; width: 100%; min-width: 540px; height: auto; }
-    .weekly-chat-chart text { fill: var(--muted); font: 10px Inter, ui-sans-serif, system-ui, sans-serif; }
-    .weekly-chat-chart .weekly-chat-grid { stroke: #e9efeb; stroke-width: 1; }
-    .weekly-chat-chart .weekly-chat-area { fill: #23875a0c; }
-    .weekly-chat-chart .weekly-chat-line { fill: none; stroke: #23875a; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-    .weekly-chat-chart .weekly-chat-point { fill: white; stroke: #23875a; stroke-width: 2.5; }
-    .weekly-chat-chart .weekly-chat-new-line { fill: none; stroke: #5278c7; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-    .weekly-chat-chart .weekly-chat-new-point { fill: white; stroke: #5278c7; stroke-width: 2; }
-    .weekly-chat-chart .weekly-chat-telegram-line { fill: none; stroke: #8e55b9; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-    .weekly-chat-chart .weekly-chat-telegram-point { fill: white; stroke: #8e55b9; stroke-width: 2; }
-    .weekly-chat-chart .weekly-chat-joins-line { fill: none; stroke: #d47b2d; stroke-width: 2; stroke-dasharray: 5 4; stroke-linejoin: round; stroke-linecap: round; }
-    .weekly-chat-chart .weekly-chat-joins-point { fill: white; stroke: #d47b2d; stroke-width: 2; }
+    .weekly-chat-chart text { fill: var(--line-chart-label); font: 10px Inter, ui-sans-serif, system-ui, sans-serif; }
+    .weekly-chat-chart .weekly-chat-grid { stroke: var(--line-chart-grid); stroke-width: 1; }
+    .weekly-chat-chart .weekly-chat-area { pointer-events: none; }
+    .weekly-chat-chart .weekly-chat-line,
+    .weekly-chat-chart .weekly-chat-new-line,
+    .weekly-chat-chart .weekly-chat-telegram-line,
+    .weekly-chat-chart .weekly-chat-joins-line { fill: none; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+    .weekly-chat-chart .weekly-chat-line { stroke: var(--line-chart-primary); }
+    .weekly-chat-chart .weekly-chat-new-line { stroke: var(--line-chart-comparison); }
+    .weekly-chat-chart .weekly-chat-telegram-line { stroke: var(--line-chart-tertiary); }
+    .weekly-chat-chart .weekly-chat-joins-line { stroke: var(--line-chart-quaternary); }
+    .weekly-chat-chart .weekly-chat-point,
+    .weekly-chat-chart .weekly-chat-new-point,
+    .weekly-chat-chart .weekly-chat-telegram-point,
+    .weekly-chat-chart .weekly-chat-joins-point { stroke: var(--line-chart-surface); stroke-width: 2; }
+    .weekly-chat-chart .weekly-chat-point { fill: var(--line-chart-primary); }
+    .weekly-chat-chart .weekly-chat-new-point { fill: var(--line-chart-comparison); }
+    .weekly-chat-chart .weekly-chat-telegram-point { fill: var(--line-chart-tertiary); }
+    .weekly-chat-chart .weekly-chat-joins-point { fill: var(--line-chart-quaternary); }
     .weekly-chat-chart .weekly-chat-telegram-hit-line { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
     .weekly-chat-chart .weekly-chat-telegram-hit-point { fill: transparent; stroke: transparent; stroke-width: 12; pointer-events: all; cursor: crosshair; }
-    .weekly-chat-chart .weekly-chat-telegram-hit-line:focus-visible { stroke: #8e55b955; outline: none; }
-    .weekly-chat-chart .weekly-chat-telegram-hit-point:focus-visible { fill: #8e55b944; stroke: #8e55b9; outline: none; }
-    .weekly-chat-tooltip { position: absolute; z-index: 5; max-width: 250px; padding: 8px 10px; border: 1px solid #d9c9e8; border-radius: 7px; background: #fff; box-shadow: 0 4px 14px #17231e24; color: #342442; font-size: 10px; line-height: 1.5; pointer-events: none; }
+    .weekly-chat-chart .weekly-chat-telegram-hit-line:focus-visible { stroke: #78a7c755; outline: none; }
+    .weekly-chat-chart .weekly-chat-telegram-hit-point:focus-visible { fill: #78a7c744; stroke: var(--line-chart-tertiary); outline: none; }
+    .weekly-chat-tooltip { position: absolute; z-index: 5; max-width: 250px; padding: 8px 10px; border: 1px solid var(--line-chart-border); border-radius: 7px; background: #1d1f25; box-shadow: 0 4px 14px #0005; color: var(--line-chart-text); font-size: 10px; line-height: 1.5; pointer-events: none; }
     .weekly-chat-tooltip[hidden] { display: none; }
-    .weekly-chat-chart .weekly-chat-count { font-size: 10px; font-weight: 750; paint-order: stroke; stroke: white; stroke-width: 3px; stroke-linejoin: round; }
-    .weekly-chat-chart .weekly-chat-count-all { fill: #17633f; }
-    .weekly-chat-chart .weekly-chat-count-new { fill: #385ba1; }
-    .weekly-chat-chart .weekly-chat-count-joins { fill: #a85815; font-weight: 750; }
-    .weekly-chat-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .weekly-chat-chart .weekly-chat-count { font-size: 10px; font-weight: 750; paint-order: stroke; stroke: var(--line-chart-surface); stroke-width: 3px; stroke-linejoin: round; }
+    .weekly-chat-chart .weekly-chat-count-all { fill: var(--line-chart-primary); }
+    .weekly-chat-chart .weekly-chat-count-new { fill: var(--line-chart-comparison); }
+    .weekly-chat-chart .weekly-chat-count-joins { fill: var(--line-chart-quaternary); font-weight: 750; }
+    .weekly-chat-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; color: var(--line-chart-label); font-size: 10px; }
     .weekly-chat-legend span { display: inline-flex; align-items: center; gap: 5px; }
-    .weekly-chat-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: #23875a; }
-    .weekly-chat-legend .weekly-chat-new-key { background: #5278c7; }
-    .weekly-chat-legend .weekly-chat-telegram-key { background: #8e55b9; }
-    .weekly-chat-legend .weekly-chat-joins-key { background: #d47b2d; }
+    .weekly-chat-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--line-chart-primary); }
+    .weekly-chat-legend .weekly-chat-new-key { background: var(--line-chart-comparison); }
+    .weekly-chat-legend .weekly-chat-telegram-key { background: var(--line-chart-tertiary); }
+    .weekly-chat-legend .weekly-chat-joins-key { background: var(--line-chart-quaternary); }
     .weekly-chat-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 12px 0 0 !important; }
     .stat-card { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); color: var(--ink); }
     .stat-card-label { color: var(--muted); font-size: 12px; font-weight: 650; }
@@ -835,8 +852,8 @@
     .telegram-class-trend-empty { display: grid; place-items: center; width: 100%; color: var(--muted); font-size: 12px; }
     .telegram-class-trend-legend { display: flex; gap: 10px; margin-top: 5px; color: var(--muted); font-size: 12px; }
     .telegram-class-trend-legend span { display: inline-flex; align-items: center; gap: 4px; }
-    .telegram-class-trend-legend i { width: 9px; height: 3px; border-radius: 2px; background: var(--green); }
-    .telegram-class-trend-legend span + span i { background: var(--chart-blue); }
+    .telegram-class-trend-legend i { width: 9px; height: 3px; border-radius: 2px; background: var(--line-chart-primary); }
+    .telegram-class-trend-legend span + span i { background: var(--line-chart-comparison); }
     .telegram-stats-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin-top: 15px; }
     .telegram-stat-card { min-height: 82px; padding: 11px 13px; }
     .telegram-stat-label { display: block; }
@@ -854,7 +871,7 @@
     .telegram-online-actions button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     .telegram-online-actions button:disabled { opacity: .6; cursor: wait; }
     .telegram-online-feedback { color: var(--muted); font-size: 12px; }
-    .telegram-stats-chart { position: relative; margin-top: 10px; padding: 9px 8px 4px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, #fff 0%, #fbfdfb 100%); }
+    .telegram-stats-chart { position: relative; margin-top: 10px; padding: 9px 8px 4px; border: 1px solid var(--line-chart-border); border-radius: 12px; background: var(--line-chart-surface); color: var(--line-chart-text); }
     .telegram-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
     .telegram-chart-view-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .telegram-chart-view-controls button { min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); font: inherit; font-size: 12px; font-weight: 650; }
@@ -877,43 +894,46 @@
     .telegram-stats-chart svg { display: block; width: 100%; min-width: 0; height: auto; }
     #telegram-stats-chart svg { aspect-ratio: 860 / 298; }
     #telegram-members-history-chart svg { aspect-ratio: 860 / 238; }
-    .telegram-stats-chart text { fill: var(--muted); font: 12px Inter, ui-sans-serif, system-ui, sans-serif; }
-    .telegram-stats-chart .telegram-stats-grid { stroke: #e9efeb; stroke-width: 1; }
-    .telegram-stats-chart .telegram-stats-area { fill: #5278c70c; }
-    .telegram-stats-chart .telegram-members-area { fill: #d47b2d0c; }
-    .telegram-stats-chart .telegram-joins-area { fill: #23875a0b; }
-    .telegram-stats-chart .telegram-joins-line { fill: none; stroke: #23875a; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-    .telegram-stats-chart .telegram-active-line { fill: none; stroke: #5278c7; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .telegram-stats-chart text { fill: var(--line-chart-label); font: 12px Inter, ui-sans-serif, system-ui, sans-serif; }
+    .telegram-stats-chart .telegram-stats-grid { stroke: var(--line-chart-grid); stroke-width: 1; }
+    .telegram-stats-chart .telegram-stats-area,
+    .telegram-stats-chart .telegram-members-area,
+    .telegram-stats-chart .telegram-joins-area { pointer-events: none; }
+    .telegram-stats-chart .telegram-joins-line { fill: none; stroke: var(--line-chart-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .telegram-stats-chart .telegram-active-line { fill: none; stroke: var(--line-chart-comparison); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
     .telegram-stats-chart .telegram-stats-crosshair { stroke: #73827c; stroke-width: 1; stroke-dasharray: 3 4; pointer-events: none; visibility: hidden; }
-    .telegram-stats-chart .telegram-members-history-line { fill: none; stroke: #d47b2d; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .telegram-stats-chart .telegram-members-history-line { fill: none; stroke: var(--line-chart-primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .telegram-stats-chart .telegram-members-history-mark { fill: var(--line-chart-primary); stroke: var(--line-chart-surface); stroke-width: 2; }
     .telegram-stats-chart .telegram-members-history-point { fill: transparent; stroke: transparent; stroke-width: 12; cursor: pointer; pointer-events: all; }
     .telegram-stats-chart .telegram-members-history-point.is-highlighted,
-    .telegram-stats-chart .telegram-members-history-point:focus { fill: white; stroke: #d47b2d; stroke-width: 3; }
-    .telegram-stats-chart .telegram-joins-point { --point-color: #23875a; }
-    .telegram-stats-chart .telegram-active-point { --point-color: #5278c7; }
+    .telegram-stats-chart .telegram-members-history-point:focus { fill: var(--line-chart-surface); stroke: var(--line-chart-primary); stroke-width: 3; }
+    .telegram-stats-chart .telegram-joins-point { --point-color: var(--line-chart-primary); }
+    .telegram-stats-chart .telegram-active-point { --point-color: var(--line-chart-comparison); }
     .telegram-stats-chart .telegram-stats-point { fill: transparent; stroke: transparent; stroke-width: 12; cursor: pointer; pointer-events: all; }
     .telegram-stats-chart .telegram-stats-point.is-highlighted,
     .telegram-stats-chart .telegram-stats-point:focus { fill: white; stroke: var(--point-color); stroke-width: 3; r: 6; }
-    .telegram-stats-chart .telegram-axis-title.joins { fill: #23875a; font-weight: 700; }
-    .telegram-stats-chart .telegram-axis-title.active { fill: #5278c7; font-weight: 700; }
-    .telegram-stats-tooltip { position: absolute; z-index: 2; display: grid; gap: 4px; max-width: 270px; padding: 9px 11px; border: 1px solid #dce5df; border-radius: 9px; background: white; color: var(--ink); box-shadow: 0 8px 22px rgba(20, 45, 32, .18); font-size: 12px; line-height: 1.45; pointer-events: none; }
+    .telegram-stats-chart .telegram-axis-title.joins { fill: var(--line-chart-primary); font-weight: 700; }
+    .telegram-stats-chart .telegram-axis-title.active { fill: var(--line-chart-comparison); font-weight: 700; }
+    .telegram-stats-tooltip { position: absolute; z-index: 2; display: grid; gap: 4px; max-width: 270px; padding: 9px 11px; border: 1px solid var(--line-chart-border); border-radius: 9px; background: #1d1f25; color: var(--line-chart-text); box-shadow: 0 8px 22px rgba(0, 0, 0, .3); font-size: 12px; line-height: 1.45; pointer-events: none; }
     .telegram-stats-tooltip[hidden] { display: none; }
     .telegram-stats-tooltip strong { margin-bottom: 1px; font-size: 12px; }
     .telegram-stats-tooltip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
     .telegram-stats-tooltip-row i { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--series-color, #23875a); }
     .telegram-stats-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 9px; color: var(--muted); font-size: 12px; }
     .telegram-stats-legend[hidden] { display: none; }
-    .shared-chart-grid { stroke: var(--line); stroke-width: 1; }
-    .shared-chart-label { fill: var(--label-color, var(--muted)); font: 12px Inter, ui-sans-serif, system-ui, sans-serif; }
+    .shared-chart-grid { stroke: var(--line-chart-grid); stroke-width: 1; }
+    .shared-chart-label { fill: var(--label-color, var(--line-chart-label)); font: 12px Inter, ui-sans-serif, system-ui, sans-serif; }
     .shared-chart-axis-title { font-weight: 700; }
-    .shared-chart-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .shared-chart-area { pointer-events: none; }
+    .shared-chart-line { fill: none; stroke: var(--series-color); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .shared-chart-point { fill: var(--series-color); stroke: var(--line-chart-surface); stroke-width: 2; }
     .shared-chart-bar { opacity: .84; }
     .shared-chart-hit { fill: transparent; stroke: transparent; stroke-width: 14; pointer-events: all; cursor: crosshair; }
     .shared-chart-hit.is-highlighted,
-    .shared-chart-hit:focus { fill: var(--paper); stroke: var(--series-color); stroke-width: 3; }
-    .shared-chart-crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; pointer-events: none; visibility: hidden; }
+    .shared-chart-hit:focus { fill: var(--line-chart-surface); stroke: var(--series-color); stroke-width: 3; }
+    .shared-chart-crosshair { stroke: var(--line-chart-label); stroke-width: 1; stroke-dasharray: 3 4; pointer-events: none; visibility: hidden; }
     .shared-svg-chart-host { position: relative; min-width: 0; }
-    .shared-svg-chart { display: block; width: 100%; height: auto; }
+    .shared-svg-chart { display: block; width: 100%; height: auto; border: 1px solid var(--line-chart-border); border-radius: 10px; background: var(--line-chart-surface); }
     .telegram-class-trend .shared-svg-chart { aspect-ratio: 600 / 220; }
     #telegram-stats-chart .shared-svg-chart,
     #progress-engagement-chart .shared-svg-chart,
@@ -925,8 +945,8 @@
     .telegram-join-heatmap-row.is-peak > text { fill: var(--green); font-weight: 750; }
     .telegram-join-heatmap-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
     .telegram-stats-legend span { display: inline-flex; align-items: center; gap: 5px; }
-    .telegram-stats-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: #23875a; }
-    .telegram-stats-legend .telegram-active-key { background: #5278c7; }
+    .telegram-stats-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--line-chart-primary); }
+    .telegram-stats-legend .telegram-active-key { background: var(--line-chart-comparison); }
     .telegram-presence { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
     .telegram-presence::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
     .telegram-presence.online { color: #18764d; background: #e6f4ed; }
@@ -1064,6 +1084,71 @@
     .scheduled-lesson-form small { color: var(--muted); font-size: 9px; font-weight: 400; }
     @media (max-width: 850px) { .scheduled-lesson-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 520px) { .scheduled-lesson-form { grid-template-columns: minmax(0, 1fr); } }
+    .scheduled-lesson-form.lesson-campaign-form {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      align-items: start;
+      gap: 14px 16px;
+    }
+    .lesson-campaign-form label { gap: 7px; color: var(--ink); font-size: 12px; }
+    .lesson-campaign-form select,
+    .lesson-campaign-form input { min-height: 40px; padding: 8px 11px; }
+    .lesson-campaign-form small { color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .lesson-campaign-status-panel { margin-top: 12px; padding: 18px; }
+    .lesson-campaign-status-panel h3 { margin: 0; font-size: 14px; }
+    .lesson-campaign-status-panel .broadcast-jobs { margin-top: 10px; }
+    .lesson-campaign-status-panel .empty { padding: 18px 12px; }
+    .lesson-campaign-status-panel .broadcast-job.lesson-campaign-job {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 12px 18px;
+      margin-top: 10px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(127, 145, 135, .06);
+    }
+    .lesson-campaign-job-main { min-width: 0; }
+    .lesson-campaign-job-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+    .lesson-campaign-job-status { padding: 3px 9px; border-radius: 999px; background: rgba(127, 145, 135, .12); color: var(--muted); font-size: 11px; font-weight: 700; text-transform: capitalize; }
+    .lesson-campaign-job-status.is-running, .lesson-campaign-job-status.is-completed { background: var(--green-soft); color: var(--green); }
+    .lesson-campaign-job-status.is-stopping { background: var(--amber-soft); color: var(--amber); }
+    .lesson-campaign-job-status.is-failed { color: var(--red); }
+    .lesson-campaign-job-time { color: var(--muted); font-size: 11px; }
+    .lesson-campaign-job-title { margin: 10px 0 0; color: var(--ink); font-size: 13px; font-weight: 700; }
+    .lesson-campaign-job-lessons { margin-top: 7px; }
+    .lesson-campaign-job-lessons summary, .lesson-campaign-job-outcomes summary { color: var(--muted); font-size: 11px; cursor: pointer; }
+    .lesson-campaign-lesson-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .lesson-campaign-lesson-chip { max-width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+    .lesson-campaign-progress { margin-top: 12px; }
+    .lesson-campaign-progress-labels { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; color: var(--muted); font-size: 11px; }
+    .lesson-campaign-progress-labels strong { color: var(--ink); font-size: 12px; }
+    .lesson-campaign-progress-track { height: 9px; overflow: hidden; border-radius: 999px; background: var(--line); }
+    .lesson-campaign-progress-track span { display: block; height: 100%; border-radius: inherit; background: var(--green); }
+    .lesson-campaign-job-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 8px; margin-top: 11px; }
+    .lesson-campaign-job-metric { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+    .lesson-campaign-job-metric strong { color: var(--ink); font-size: 13px; }
+    .lesson-campaign-job-metric span { color: var(--muted); font-size: 10px; }
+    .lesson-campaign-job-metric.is-sent strong { color: var(--green); }
+    .lesson-campaign-job-metric.is-failed strong { color: var(--red); }
+    .lesson-campaign-job-metric.is-unconfirmed strong { color: var(--amber); }
+    .lesson-campaign-job-outcomes { margin-top: 10px; }
+    .lesson-campaign-job-outcomes .lesson-campaign-preview-list { max-height: 180px; }
+    .lesson-campaign-status-panel .broadcast-job.lesson-campaign-job > button { align-self: start; white-space: nowrap; }
+    @media (min-width: 1200px) {
+      .scheduled-lesson-form.lesson-campaign-form { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    }
+    @media (max-width: 850px) {
+      .scheduled-lesson-form.lesson-campaign-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .scheduled-lesson-form.lesson-campaign-form { grid-template-columns: minmax(0, 1fr); }
+      .lesson-campaign-status-panel { padding: 14px; }
+    }
+    @media (max-width: 600px) {
+      .lesson-campaign-status-panel .broadcast-job.lesson-campaign-job { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+      .lesson-campaign-status-panel .broadcast-job.lesson-campaign-job > button { justify-self: start; }
+    }
     .search { width: min(100%, 430px); position: relative; }
     .search input { width: 100%; background: white; border: 1px solid var(--line); border-radius: 10px; padding: 10px 37px 10px 12px; outline: 0; }
     .search input:focus { border-color: #7db59a; box-shadow: 0 0 0 3px #137b5a15; }
@@ -1572,6 +1657,30 @@
     .payment-ledger-send:disabled { border-color: #dbe4de; color: #73827c; background: #f2f5f3; cursor: not-allowed; }
     .payment-ledger-save { min-width: 62px; border-color: var(--green); color: white; background: var(--green); }
     .payment-ledger-save:hover:not(:disabled) { border-color: #0f684c; background: #0f684c; box-shadow: 0 3px 8px #137b5a2a; }
+    .payment-claims-panel { margin: 0 0 16px; padding: 18px; }
+    .payment-claims-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px 16px; }
+    .payment-claims-heading h3 { margin: 0; font-size: 15px; }
+    .payment-claims-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    .payment-claims-count { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 750; }
+    .payment-claims-list { display: grid; gap: 10px; margin-top: 14px; }
+    .payment-claim-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; padding: 14px; border: 1px solid var(--line); border-inline-start: 4px solid var(--amber); border-radius: 11px; background: rgba(127, 145, 135, .05); }
+    .payment-claim-main { min-width: 0; }
+    .payment-claim-title { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; }
+    .payment-claim-title strong { color: var(--ink); font-size: 13px; }
+    .payment-claim-reported { color: var(--muted); font-size: 11px; }
+    .payment-claim-info { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .payment-claim-info span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 11px; }
+    .payment-claim-evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 9px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .payment-claim-evidence .payment-receipt-preview { margin: 0; }
+    .payment-claim-actions { display: flex; flex-direction: column; justify-content: center; gap: 7px; }
+    .payment-claim-actions button { min-height: 34px; padding: 7px 11px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .payment-claim-confirm { border-color: var(--green); background: var(--green); color: white; }
+    .payment-claim-reject { border-color: var(--line); background: var(--paper); color: var(--red); }
+    .payment-claim-actions button:disabled { cursor: wait; opacity: .6; }
+    @media (max-width: 600px) {
+      .payment-claim-card { grid-template-columns: minmax(0, 1fr); }
+      .payment-claim-actions { flex-direction: row; flex-wrap: wrap; }
+    }
     :root[data-theme="dark"] .payment-ledger-send { border-color: #365b45; color: #b8f0d0; background: #244333; }
     :root[data-theme="dark"] .payment-ledger-send:hover:not(:disabled) { border-color: #4a795b; background: #2c5140; }
     :root[data-theme="dark"] .payment-ledger-send:disabled { border-color: #35463d; color: #85968b; background: #18231d; }
@@ -2464,7 +2573,7 @@
     display: flex;
     min-width: 0;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: thin;
@@ -2482,10 +2591,10 @@
     flex: 0 0 auto;
     width: auto;
     min-height: 40px;
-    padding: 0 11px;
+    padding: 0 7px;
     border-radius: 7px;
     color: var(--sidebar-muted);
-    font-size: 11px;
+    font-size: 10px;
     }
     :root[data-theme="dark"] .nav-item:hover { background: var(--sidebar-hover); color: var(--ink); }
     :root[data-theme="dark"] .nav-item.active { background: transparent; color: var(--ink); }
@@ -2500,9 +2609,9 @@
     background: var(--sidebar-primary);
     }
     :root[data-theme="dark"] .nav-icon {
-    width: 21px;
+    width: 18px;
     height: 40px;
-    flex-basis: 21px;
+    flex-basis: 18px;
     color: currentColor;
     opacity: .8;
     }
@@ -2523,7 +2632,7 @@
     }
     :root[data-theme="dark"] .topbar { align-items: center; margin-bottom: 19px; }
     :root[data-theme="dark"] .topbar h1 { font-size: 21px; letter-spacing: -.35px; }
-    :root[data-theme="dark"] .top-actions {
+    :root[data-theme="dark"] .topbar > .top-actions {
     position: fixed;
     z-index: 45;
     top: 9px;
@@ -2603,7 +2712,7 @@
     :root[data-theme="dark"] .nav-icon { width: 17px; height: 38px; flex-basis: 17px; }
     :root[data-theme="dark"] main { padding: 119px 14px 34px; }
     :root[data-theme="dark"] .topbar { align-items: flex-start; }
-    :root[data-theme="dark"] .top-actions {
+    :root[data-theme="dark"] .topbar > .top-actions {
       position: static;
       flex-wrap: wrap;
       justify-content: flex-end;
@@ -2624,7 +2733,7 @@
     :root[data-theme="dark"] .nav-icon { display: none; }
     :root[data-theme="dark"] main { padding: 112px 10px 28px; }
     :root[data-theme="dark"] .topbar { flex-direction: column; gap: 10px; }
-    :root[data-theme="dark"] .top-actions { width: 100%; justify-content: flex-start; }
+    :root[data-theme="dark"] .topbar > .top-actions { width: 100%; justify-content: flex-start; }
     :root[data-theme="dark"] .telegram-overview-metrics .metric { padding: 9px 8px; }
     }
   </style>
@@ -3398,6 +3507,13 @@
           </div>
           <ul class="section-update-list"></ul>
         </article>
+        <article class="panel payment-claims-panel" id="payment-claims-panel" hidden aria-live="polite">
+          <div class="payment-claims-heading">
+            <div><h3>Payment reports awaiting confirmation</h3><p>Check the student’s report and evidence, then confirm or reject it. Reviewed reports leave this list.</p></div>
+            <span class="payment-claims-count" id="payment-claims-count"></span>
+          </div>
+          <div class="payment-claims-list" id="payment-claims-list"></div>
+        </article>
         <article class="panel payment-calendar-panel" style="margin-bottom:16px">
           <div class="section-heading" style="margin-bottom:12px">
             <div><h3 style="margin:0">Add a historical payment</h3><p style="margin:4px 0 0">Record an earlier payment with its receipt. It adds to that month’s total without changing the student’s current payment period.</p></div>
@@ -3918,12 +4034,12 @@
       <section class="section" id="section-lesson-campaigns" hidden>
         <div class="section-heading">
           <div>
-            <h2>WhatsApp lesson campaigns</h2>
+            <h2>Campaign setup</h2>
             <p>Send lesson videos and exercises to active students individually. Materials are sent now; exercises are completed and graded in lesson order.</p>
           </div>
           <button class="pagination button" id="refresh-lesson-campaigns" type="button">Refresh</button>
         </div>
-        <form class="panel scheduled-lesson-form" id="lesson-campaign-form">
+        <form class="panel scheduled-lesson-form lesson-campaign-form" id="lesson-campaign-form">
           <label>Active within
             <select id="lesson-campaign-active-days">
               <option value="7">7 days</option>
@@ -3981,7 +4097,7 @@
             </div>
           </div>
         </form>
-        <article class="panel">
+        <article class="panel lesson-campaign-status-panel">
           <h3>Campaign delivery status</h3>
           <div class="broadcast-jobs" id="lesson-campaign-jobs" aria-live="polite">
             <div class="empty">Loading lesson campaigns…</div>
@@ -3992,12 +4108,12 @@
       <section class="section" id="section-telegram-lesson-campaigns" hidden>
         <div class="section-heading">
           <div>
-            <h2>Telegram lesson campaigns</h2>
+            <h2>Campaign setup</h2>
             <p>Send lesson videos and exercises to students privately. Materials are sent now; students complete and are graded on exercises in order.</p>
           </div>
           <button class="pagination button" id="refresh-telegram-lesson-campaigns" type="button">Refresh</button>
         </div>
-        <form class="panel scheduled-lesson-form" id="telegram-lesson-campaign-form">
+        <form class="panel scheduled-lesson-form lesson-campaign-form" id="telegram-lesson-campaign-form">
           <label>Active within
             <select id="telegram-lesson-campaign-active-days">
               <option value="7">7 days</option>
@@ -4016,6 +4132,7 @@
           <label>Audience
             <select id="telegram-lesson-campaign-audience">
               <option value="all-active">All active students in this grade</option>
+              <option value="paid">Paid active students in this grade</option>
               <option value="selected">Selected active students</option>
             </select>
           </label>
@@ -4054,12 +4171,42 @@
             <div class="top-actions" style="margin-top:12px">
               <button class="primary-button" id="telegram-lesson-campaign-queue-button" type="button" disabled>Confirm and queue</button>
             </div>
+            <div class="top-actions" style="margin-top:12px">
+              <label>Repeat
+                <select id="telegram-lesson-campaign-frequency">
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                </select>
+              </label>
+              <label id="telegram-lesson-campaign-weekday-field" hidden>Day
+                <select id="telegram-lesson-campaign-weekday">
+                  <option value="0">Sunday</option>
+                  <option value="1">Monday</option>
+                  <option value="2">Tuesday</option>
+                  <option value="3">Wednesday</option>
+                  <option value="4">Thursday</option>
+                  <option value="5">Friday</option>
+                  <option value="6">Saturday</option>
+                </select>
+              </label>
+              <label>Send at
+                <input id="telegram-lesson-campaign-time" type="time" value="18:00" required>
+              </label>
+              <button class="primary-button" id="telegram-lesson-campaign-schedule-button" type="button" disabled>Schedule recurring</button>
+              <span class="lesson-campaign-note">Sudan time (Africa/Khartoum). Each run recalculates eligible students and their next lessons; students with an unfinished exercise are skipped.</span>
+            </div>
           </div>
         </form>
-        <article class="panel">
+        <article class="panel lesson-campaign-status-panel">
           <h3>Campaign delivery status</h3>
           <div class="broadcast-jobs" id="telegram-lesson-campaign-jobs" aria-live="polite">
             <div class="empty">Loading lesson campaigns…</div>
+          </div>
+        </article>
+        <article class="panel lesson-campaign-status-panel">
+          <h3>Recurring campaigns</h3>
+          <div class="broadcast-jobs" id="telegram-lesson-campaign-schedules" aria-live="polite">
+            <div class="empty">Loading recurring campaigns…</div>
           </div>
         </article>
       </section>
@@ -4773,6 +4920,40 @@
 
     startDashboardCardChangeObserver();
 
+    let lineChartGradientSequence = 0;
+
+    function createLineChartGradient(color, prefix) {
+      const id = `${prefix}-${++lineChartGradientSequence}`;
+      return {
+        id,
+        markup: `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${escapeHtml(color)}" stop-opacity=".28"></stop>
+          <stop offset="100%" stop-color="${escapeHtml(color)}" stop-opacity="0"></stop>
+        </linearGradient>`
+      };
+    }
+
+    function smoothLinePath(points) {
+      if (!points.length) return '';
+      const first = points[0];
+      let path = `M ${first.x} ${first.y}`;
+      for (let index = 1; index < points.length; index += 1) {
+        const previous = points[index - 1];
+        const point = points[index];
+        const beforePrevious = points[index - 2] || previous;
+        const next = points[index + 1] || point;
+        path += ` C ${previous.x + (point.x - beforePrevious.x) / 6} ${previous.y + (point.y - beforePrevious.y) / 6}` +
+          ` ${point.x - (next.x - previous.x) / 6} ${point.y - (next.y - previous.y) / 6}` +
+          ` ${point.x} ${point.y}`;
+      }
+      return path;
+    }
+
+    function lineAreaPath(points, baselineY) {
+      if (!points.length) return '';
+      return `${smoothLinePath(points)} L ${points.at(-1).x} ${baselineY} L ${points[0].x} ${baselineY} Z`;
+    }
+
     function animateChartLinesOnce(chart) {
       if (chart.dataset.chartLineAnimationInitialized === 'true') return;
       const svg = chart.querySelector('svg');
@@ -4780,7 +4961,9 @@
       chart.dataset.chartLineAnimationInitialized = 'true';
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-      svg.querySelectorAll('polyline').forEach((line, index) => {
+      svg.querySelectorAll(
+        'polyline, path.shared-chart-line, path.weekly-chat-series-line, path.telegram-members-history-line'
+      ).forEach((line, index) => {
         if (typeof line.animate !== 'function') return;
         const pathLength = line.getTotalLength();
         if (!pathLength) return;
@@ -6545,12 +6728,12 @@
         const joinsY = top + plotHeight - (day.telegramJoins / maximumTelegram) * plotHeight;
         return { ...day, x, y, newY, telegramY, joinsY };
       });
-      const line = points.map(point => `${point.x},${point.y}`).join(' ');
-      const newLine = points.map(point => `${point.x},${point.newY}`).join(' ');
-      const telegramLine = points.map(point => `${point.x},${point.telegramY}`).join(' ');
-      const telegramJoinsLine = points.map(point => `${point.x},${point.joinsY}`).join(' ');
       const baselineY = top + plotHeight;
-      const chatArea = `${line} ${points.at(-1).x},${baselineY} ${points[0].x},${baselineY}`;
+      const chatLine = smoothLinePath(points);
+      const newChatLine = smoothLinePath(points.map(point => ({ x: point.x, y: point.newY })));
+      const telegramLine = smoothLinePath(points.map(point => ({ x: point.x, y: point.telegramY })));
+      const telegramJoinsLine = smoothLinePath(points.map(point => ({ x: point.x, y: point.joinsY })));
+      const chatArea = lineAreaPath(points, baselineY);
       const telegramHitLines = points.slice(1).map((point, index) => {
         const previous = points[index];
         const describe = day =>
@@ -6558,6 +6741,10 @@
         const description = `${describe(previous)}; ${describe(point)}`;
         return `<line class="weekly-chat-telegram-hit-line" x1="${previous.x}" y1="${previous.telegramY}" x2="${point.x}" y2="${point.telegramY}" tabindex="0" role="img" aria-label="${escapeHtml(description)}" aria-describedby="weekly-chat-tooltip" data-weekly-tooltip="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></line>`;
       }).join('');
+      const chatAreaGradient = createLineChartGradient(
+        'var(--line-chart-primary)',
+        'weekly-chat-area'
+      );
       const marks = points.map(point => {
         const labelDate = new Intl.DateTimeFormat(undefined, {
           month: 'numeric',
@@ -6573,13 +6760,14 @@
       });
       container.innerHTML = `
         <svg viewBox="0 0 ${width} ${height}" role="group" aria-label="Daily active WhatsApp chats and new conversations, plus Telegram active learners and group joins shown on a shared separate scale, ${periodStart} through ${periodEnd}">
+          <defs>${chatAreaGradient.markup}</defs>
           ${grid}
           <g class="timeline-pan-layer">
-            <polygon class="weekly-chat-area" points="${chatArea}"></polygon>
-            <polyline class="weekly-chat-line" points="${line}"></polyline>
-            <polyline class="weekly-chat-new-line" points="${newLine}"></polyline>
-            <polyline class="weekly-chat-telegram-line" points="${telegramLine}"></polyline>
-            <polyline class="weekly-chat-joins-line" points="${telegramJoinsLine}"></polyline>
+            <path class="weekly-chat-area" d="${chatArea}" fill="url(#${chatAreaGradient.id})"></path>
+            <path class="weekly-chat-series-line weekly-chat-line" d="${chatLine}"></path>
+            <path class="weekly-chat-series-line weekly-chat-new-line" d="${newChatLine}"></path>
+            <path class="weekly-chat-series-line weekly-chat-telegram-line" d="${telegramLine}"></path>
+            <path class="weekly-chat-series-line weekly-chat-joins-line" d="${telegramJoinsLine}"></path>
             ${telegramHitLines}
             ${marks.map(mark => mark.shapes).join('')}
           </g>
@@ -6718,7 +6906,7 @@
               label: 'Joins',
               axis: 'left',
               axisLabel: 'Joins',
-              color: '#23875a',
+              color: 'var(--line-chart-primary)',
               type: 'line'
             },
             {
@@ -6726,7 +6914,7 @@
               label: 'Active learners',
               axis: 'right',
               axisLabel: 'Active learners',
-              color: 'var(--chart-blue)',
+              color: 'var(--line-chart-comparison)',
               type: 'line'
             }
           ]
@@ -6779,10 +6967,10 @@
       const grid = ticks.map(fraction => {
         const y = margin.top + plotHeight * (1 - fraction);
         const leftTick = axes.left
-          ?           `<text class="shared-chart-label" style="--label-color:${axes.left.color}" x="${margin.left - 8}" y="${y + 4}" text-anchor="end">${Math.round(axes.left.maximum * fraction).toLocaleString()}</text>`
+          ?           `<text class="shared-chart-label" x="${margin.left - 8}" y="${y + 4}" text-anchor="end">${Math.round(axes.left.maximum * fraction).toLocaleString()}</text>`
           : '';
         const rightTicks = rightAxes.map(axis =>
-          `<text class="shared-chart-label" style="--label-color:${axes[axis].color}" x="${rightAxisX(axis) + 7}" y="${y + 4}">${Math.round(axes[axis].maximum * fraction).toLocaleString()}</text>`
+          `<text class="shared-chart-label" x="${rightAxisX(axis) + 7}" y="${y + 4}">${Math.round(axes[axis].maximum * fraction).toLocaleString()}</text>`
         ).join('');
         return `<line class="shared-chart-grid" x1="${margin.left}" y1="${y}" x2="${plotRight}" y2="${y}"></line>${leftTick}${rightTicks}`;
       }).join('');
@@ -6798,14 +6986,17 @@
           ? margin.left + index * plotWidth / (days.length - 1)
           : margin.left + plotWidth / 2
       }));
+      const lineSeries = series.filter(item => item.type === 'line');
+      const areaGradients = [];
       const seriesMarkup = series.map((item, seriesIndex) => {
         const positions = points.map(point => ({
           x: point.x,
           y: yFor(point[item.key], item.axis),
           value: Number(point[item.key]) || 0
         }));
-        const shapes = item.type === 'bar'
-          ? positions.map((position, index) => {
+        let shapes;
+        if (item.type === 'bar') {
+          shapes = positions.map((position, index) => {
             const slot = plotWidth / Math.max(1, points.length);
             const barWidth = Math.max(3, Math.min(22, slot * .64));
             const barHeight = position.value
@@ -6813,7 +7004,19 @@
               : 0;
             return `<rect class="shared-chart-bar" x="${position.x - barWidth / 2}" y="${position.y}" width="${barWidth}" height="${barHeight}" fill="${item.color}"><title>${escapeHtml(points[index].date)}: ${escapeHtml(item.label)} ${position.value.toLocaleString()}</title></rect>`;
           }).join('')
-          : `<polyline class="shared-chart-line" stroke="${item.color}" points="${positions.map(point => `${point.x},${point.y}`).join(' ')}"></polyline>`;
+        } else {
+          const gradient = lineSeries[0] === item
+            ? createLineChartGradient(item.color, 'shared-chart-area')
+            : null;
+          if (gradient) areaGradients.push(gradient.markup);
+          const area = gradient
+            ? `<path class="shared-chart-area" d="${lineAreaPath(positions, margin.top + plotHeight)}" fill="url(#${gradient.id})"></path>`
+            : '';
+          const visiblePoints = positions.map(position =>
+            `<circle class="shared-chart-point" style="--series-color:${item.color}" cx="${position.x}" cy="${position.y}" r="3.5" aria-hidden="true"></circle>`
+          ).join('');
+          shapes = `${area}<path class="shared-chart-line" style="--series-color:${item.color}" d="${smoothLinePath(positions)}"></path>${visiblePoints}`;
+        }
         const hitPoints = positions.map((position, index) => {
           const description = `${formatDateKey(points[index].date, timeZone)}: ${item.label} ${position.value.toLocaleString()}`;
           return `<circle class="shared-chart-hit" style="--series-color:${item.color}" data-chart-index="${index}" data-chart-series="${escapeHtml(item.key)}" cx="${position.x}" cy="${position.y}" r="5" tabindex="0" role="img" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></circle>`;
@@ -6829,6 +7032,7 @@
       }).join('');
       return `<svg class="shared-svg-chart" viewBox="0 0 ${width} ${height}" role="group"
         aria-label="${escapeHtml(`${label}. ${formatDateKey(days[0].date, timeZone)} through ${formatDateKey(days.at(-1).date, timeZone)}.`)}">
+        <defs>${areaGradients.join('')}</defs>
         ${grid}${axisTitles}
         <g class="timeline-pan-layer">${seriesMarkup}</g>
         <line class="shared-chart-crosshair" x1="0" y1="${margin.top}" x2="0" y2="${margin.top + plotHeight}"></line>
@@ -7093,7 +7297,7 @@
               label: 'Joins',
               axis: 'left',
               axisLabel: 'Joins',
-              color: 'var(--green)',
+              color: 'var(--line-chart-primary)',
               type: 'line'
             },
             {
@@ -7101,7 +7305,7 @@
               label: 'Active learners',
               axis: 'right',
               axisLabel: 'Active learners',
-              color: 'var(--chart-blue)',
+              color: 'var(--line-chart-comparison)',
               type: 'line'
             }
           ]
@@ -7417,9 +7621,13 @@
         return `<line class="telegram-stats-grid" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"></line>
           <text x="${left - 8}" y="${y + 3}" text-anchor="end">${members.toLocaleString()}</text>`;
       }).join('');
-      const line = points.map(point => `${point.x},${point.y}`).join(' ');
       const baselineY = top + plotHeight;
-      const area = `${line} ${points.at(-1).x},${baselineY} ${points[0].x},${baselineY}`;
+      const line = smoothLinePath(points);
+      const area = lineAreaPath(points, baselineY);
+      const areaGradient = createLineChartGradient(
+        'var(--line-chart-primary)',
+        'telegram-members-area'
+      );
       const labelInterval = Math.max(1, Math.ceil(points.length / 6));
       const marks = points.map((point, index) => {
         const dateAnchor = index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle';
@@ -7431,17 +7639,18 @@
           : '';
         const description = `${formatDateKey(point.date)}: ${point.members.toLocaleString()} total group members`;
         return {
-          shape: `<circle class="telegram-members-history-point" data-date="${escapeHtml(point.date)}" data-members="${point.members}" tabindex="0" role="img" aria-label="${escapeHtml(description)}" cx="${point.x}" cy="${point.y}" r="4"><title>${escapeHtml(description)}</title></circle>`,
+          shape: `<circle class="telegram-members-history-mark" cx="${point.x}" cy="${point.y}" r="3.5" aria-hidden="true"></circle><circle class="telegram-members-history-point" data-date="${escapeHtml(point.date)}" data-members="${point.members}" tabindex="0" role="img" aria-label="${escapeHtml(description)}" cx="${point.x}" cy="${point.y}" r="8"><title>${escapeHtml(description)}</title></circle>`,
           label: dateLabel
         };
       });
       chart.innerHTML = `
         <svg viewBox="0 0 ${width} ${height}" role="img"
           aria-label="Primary Telegram group member totals in the shared ${periodDays}-day period, from ${escapeHtml(formatDateKey(periodStart))} to ${escapeHtml(formatDateKey(periodEnd))}.">
+          <defs>${areaGradient.markup}</defs>
           ${grid}
           <g class="timeline-pan-layer">
-            <polygon class="telegram-members-area" points="${area}"></polygon>
-            <polyline class="telegram-members-history-line" points="${line}"></polyline>
+            <path class="telegram-members-area" d="${area}" fill="url(#${areaGradient.id})"></path>
+            <path class="telegram-members-history-line" d="${line}"></path>
             ${marks.map(mark => mark.shape).join('')}
           </g>
           <line class="telegram-stats-crosshair" x1="0" y1="${top}" x2="0" y2="${baselineY}"></line>
@@ -7658,7 +7867,9 @@
           if (binding.panTarget) {
             binding.panTarget.classList.add('timeline-pan-visual');
             binding.panTarget.style.willChange = 'transform';
-            binding.panTarget.querySelectorAll('polyline').forEach(line => {
+            binding.panTarget.querySelectorAll(
+              'polyline, path.shared-chart-line, path.weekly-chat-series-line, path.telegram-members-history-line'
+            ).forEach(line => {
               line.getAnimations().forEach(animation => {
                 if (animation.playState !== 'finished') animation.finish();
               });
@@ -8987,7 +9198,7 @@
           label: 'Active students',
           axis: 'right',
           axisLabel: 'Active students',
-          color: 'var(--green)',
+          color: 'var(--line-chart-primary)',
           type: 'line'
         },
         {
@@ -8995,7 +9206,7 @@
           label: 'Telegram active students',
           axis: 'right',
           axisLabel: 'Active students',
-          color: 'var(--chart-purple)',
+          color: 'var(--line-chart-comparison)',
           type: 'line'
         }
       ];
@@ -12196,6 +12407,53 @@
       if (emptyRow) emptyRow.hidden = visible !== 0 || rows.length === 0;
     }
 
+    function renderPendingPaymentClaims(students) {
+      const claims = students.filter(student => student.payment?.status === 'pending_review');
+      const panel = $('#payment-claims-panel');
+      panel.hidden = claims.length === 0;
+      $('#payment-claims-count').textContent =
+        `${claims.length.toLocaleString()} awaiting review`;
+      $('#payment-claims-list').innerHTML = claims.map(student => {
+        const payment = student.payment;
+        const details = payment.details || {};
+        const reportedAmount = payment.amount === null || payment.amount === undefined
+          ? 'Amount not provided'
+          : `${Number(payment.amount).toLocaleString()} ${escapeHtml(payment.currency || 'SDG')}`;
+        const evidence = [
+          payment.source === 'telegram-receipt' || payment.source === 'whatsapp-receipt'
+            ? 'Receipt submitted'
+            : payment.source === 'telegram-claim' || payment.source === 'whatsapp-claim'
+              ? 'Student reported payment'
+              : '',
+          details.bank ? `Bank: ${details.bank}` : '',
+          details.transactionId ? `Reference: ${details.transactionId}` : '',
+          details.receiptId
+            ? `<a class="payment-receipt-preview" href="/api/admin/payment-receipts/${encodeURIComponent(details.receiptId)}" target="_blank" rel="noopener noreferrer" aria-label="Open receipt for ${escapeHtml(student.name)}"><img src="/api/admin/payment-receipts/${encodeURIComponent(details.receiptId)}" alt="Student-submitted payment receipt" loading="lazy"><span>View receipt</span></a>`
+            : ''
+        ].filter(Boolean).map(item =>
+          item.startsWith('<a ') ? item : escapeHtml(item));
+        return `<article class="payment-claim-card" data-payment-claim-key="${escapeHtml(student.studentKey)}">
+          <div class="payment-claim-main">
+            <div class="payment-claim-title">
+              <strong>${escapeHtml(student.name)}</strong>
+              <span class="payment-claim-reported">Reported ${escapeHtml(formatDate(payment.claimedAt || payment.updatedAt || payment.periodStart))}</span>
+            </div>
+            <div class="payment-claim-info">
+              <span>${escapeHtml(student.gradeName || 'Grade unavailable')}</span>
+              <span>${escapeHtml(reportedAmount)}</span>
+            </div>
+            ${evidence.length ? `<div class="payment-claim-evidence">${evidence.map(item =>
+              `<span>${item}</span>`
+            ).join('')}</div>` : ''}
+          </div>
+          <div class="payment-claim-actions">
+            <button class="payment-claim-confirm" type="button" data-payment-claim-action="paid">Confirm payment</button>
+            <button class="payment-claim-reject" type="button" data-payment-claim-action="rejected">Reject report</button>
+          </div>
+        </article>`;
+      }).join('');
+    }
+
     async function loadPaymentLedger({ forceRefresh = false } = {}) {
       if (!forceRefresh && paymentLedgerHasUnsavedChanges()) return;
       let ledgerData;
@@ -12223,6 +12481,7 @@
       }
       const { students, payments } = ledgerData;
       updateVerifiedPaymentStudentKeys(students);
+      renderPendingPaymentClaims(students);
       telegramPaymentHistory = payments;
       renderTelegramPaymentSummary();
       const studentSelect = $('#historical-payment-student');
@@ -12245,8 +12504,10 @@
         paid: 'Paid',
         rejected: 'Rejected'
       };
-      $('#payment-ledger-rows').innerHTML = students.length
-        ? students.map(student => {
+      const currentStatusStudents = students.filter(student =>
+        student.payment.status !== 'pending_review');
+      $('#payment-ledger-rows').innerHTML = currentStatusStudents.length
+        ? currentStatusStudents.map(student => {
           const payment = student.payment;
           const deliveryInfo = student.paymentInformationDelivery || {};
           const canSendPaymentInfo = student.hasStartedLessons &&
@@ -12285,10 +12546,57 @@
             <td><div class="payment-ledger-actions"><select aria-label="Payment status for ${escapeHtml(student.name)}" data-payment-status data-saved-value="${escapeHtml(payment.status)}">${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}" ${value === payment.status ? 'selected' : ''}>${label}</option>`).join('')}</select><button class="payment-ledger-action payment-ledger-save" type="button" data-payment-save>Save</button></div></td>
           </tr>`;
         }).join('')
-        : '<tr><td colspan="10" class="empty">No students with lesson progress are available yet.</td></tr>';
+        : `<tr><td colspan="10" class="empty">${students.some(student =>
+          student.payment.status === 'pending_review')
+          ? 'Payment reports awaiting confirmation are shown above.'
+          : 'No students with lesson progress are available yet.'}</td></tr>`;
       $('#telegram-payment-history-rows').dataset.loaded = 'true';
       $('#payment-ledger-rows').dataset.loaded = 'true';
       applyPaymentLedgerSearch();
+
+      $('#payment-claims-list').querySelectorAll('[data-payment-claim-action]').forEach(button => {
+        button.addEventListener('click', async () => {
+          const card = button.closest('[data-payment-claim-key]');
+          const student = students.find(item => item.studentKey === card.dataset.paymentClaimKey);
+          if (!student) return;
+          const nextStatus = button.dataset.paymentClaimAction;
+          const isConfirming = nextStatus === 'paid';
+          if (!await dashboardConfirm(
+            isConfirming
+              ? `Confirm ${student.name}'s reported payment for the current 30-day period?`
+              : `Reject ${student.name}'s payment report?`,
+            {
+              title: isConfirming ? 'Confirm reported payment' : 'Reject payment report',
+              confirmText: isConfirming ? 'Confirm payment' : 'Reject report'
+            }
+          )) return;
+          card.querySelectorAll('button').forEach(action => { action.disabled = true; });
+          button.textContent = isConfirming ? 'Confirming…' : 'Rejecting…';
+          try {
+            const result = await api('/api/admin/payment-ledger', {
+              method: 'POST',
+              body: JSON.stringify({
+                studentKey: student.studentKey,
+                status: nextStatus,
+                amount: student.payment.amount,
+                currency: student.payment.currency || 'SDG'
+              })
+            });
+            await loadPaymentLedger({ forceRefresh: true });
+            if (isConfirming && result.notification?.reason === 'private_chat_not_started') {
+              showError('Payment was confirmed, but the student was not notified. They need to open @eSchoolsdBot and press Start in a private chat first.');
+            } else if (isConfirming && result.notification?.reason === 'delivery_failed') {
+              showError('Payment was confirmed, but Telegram could not deliver the confirmation message. Check the Telegram bot connection and logs.');
+            } else if (isConfirming && !result.notification) {
+              showError('Payment was confirmed, but this dashboard server is outdated and did not send a notification. Restart the dashboard and try again.');
+            }
+          } catch (error) {
+            card.querySelectorAll('button').forEach(action => { action.disabled = false; });
+            button.textContent = isConfirming ? 'Confirm payment' : 'Reject report';
+            showError(`Could not update this payment report: ${error.message}`);
+          }
+        });
+      });
 
       $('#payment-ledger-rows').querySelectorAll('[data-payment-save]').forEach(button => {
         button.addEventListener('click', async () => {
@@ -13176,6 +13484,7 @@
       telegramLessonCampaignPreviewId = null;
       $('#telegram-lesson-campaign-preview').hidden = true;
       $('#telegram-lesson-campaign-queue-button').disabled = true;
+      $('#telegram-lesson-campaign-schedule-button').disabled = true;
     }
 
     function renderTelegramLessonCampaignStudents() {
@@ -13268,30 +13577,126 @@
       };
     }
 
+    function renderTelegramLessonCampaignJob(job, expandedDetails) {
+      const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+      const total = count(job.total);
+      const sent = count(job.sent);
+      const skipped = count(job.skipped);
+      const failed = count(job.failed);
+      const uncertain = count(job.uncertain);
+      const processed = Math.min(total, sent + skipped + failed + uncertain);
+      const remaining = Math.max(0, total - processed);
+      const percentage = total ? Math.round(processed / total * 100) : 0;
+      const jobId = String(job.id || '');
+      const status = typeof job.status === 'string' ? job.status : 'unknown';
+      const statusClass = {
+        running: 'is-running',
+        completed: 'is-completed',
+        cancellation_requested: 'is-stopping',
+        failed: 'is-failed'
+      }[status] || '';
+      const lessonTitles = Array.isArray(job.lessonTitles) ? job.lessonTitles : [];
+      const outcomeResults = (Array.isArray(job.recipientResults) ? job.recipientResults : [])
+        .filter(result => result.status !== 'sent');
+      const lessonsOpen = expandedDetails.has(`${jobId}:lessons`) ? ' open' : '';
+      const outcomesOpen = expandedDetails.has(`${jobId}:outcomes`) ? ' open' : '';
+      const startedLabel = job.createdAt ? `Started ${formatDate(job.createdAt)}` : '';
+      const completedLabel = job.completedAt ? ` · Finished ${formatDate(job.completedAt)}` : '';
+      const outcomes = outcomeResults.map(result => {
+        const resultStatus = result.status === 'uncertain'
+          ? 'unconfirmed'
+          : String(result.status || 'incomplete').replaceAll('_', ' ');
+        return `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(result.name || result.jid)}</strong><small>${escapeHtml(resultStatus)}${result.reason ? ` · ${escapeHtml(result.reason)}` : ''}</small></div>`;
+      }).join('');
+      const active = ['queued', 'running', 'cancellation_requested'].includes(status);
+      return `<div class="broadcast-job lesson-campaign-job">
+        <div class="lesson-campaign-job-main">
+          <div class="lesson-campaign-job-heading">
+            <span class="lesson-campaign-job-status ${statusClass}">${escapeHtml(status.replaceAll('_', ' '))}</span>
+            <span class="lesson-campaign-job-time">${escapeHtml(`${startedLabel}${completedLabel}`)}</span>
+          </div>
+          <div class="lesson-campaign-job-title">${lessonTitles.length
+            ? `${lessonTitles.length} lesson${lessonTitles.length === 1 ? '' : 's'}`
+            : 'Next lesson campaign'}</div>
+          ${lessonTitles.length ? `<details class="lesson-campaign-job-lessons" data-campaign-id="${escapeHtml(jobId)}" data-campaign-details="lessons"${lessonsOpen}>
+            <summary>View included lessons</summary>
+            <div class="lesson-campaign-lesson-list">${lessonTitles.map(title =>
+              `<span class="lesson-campaign-lesson-chip">${escapeHtml(title)}</span>`
+            ).join('')}</div>
+          </details>` : ''}
+          <div class="lesson-campaign-progress">
+            <div class="lesson-campaign-progress-labels">
+              <strong>${processed.toLocaleString()} of ${total.toLocaleString()} processed</strong>
+              <span>${percentage}% · ${remaining.toLocaleString()} remaining</span>
+            </div>
+            <div class="lesson-campaign-progress-track" role="progressbar" aria-label="Campaign recipients processed" aria-valuemin="0" aria-valuemax="${Math.max(1, total)}" aria-valuenow="${processed}" aria-valuetext="${processed} of ${total} recipients processed">
+              <span style="width:${percentage}%"></span>
+            </div>
+          </div>
+          <div class="lesson-campaign-job-metrics" aria-label="Delivery totals">
+            <div class="lesson-campaign-job-metric is-sent"><strong>${sent.toLocaleString()}</strong><span>Sent</span></div>
+            <div class="lesson-campaign-job-metric"><strong>${skipped.toLocaleString()}</strong><span>Skipped</span></div>
+            <div class="lesson-campaign-job-metric is-failed"><strong>${failed.toLocaleString()}</strong><span>Failed</span></div>
+            <div class="lesson-campaign-job-metric is-unconfirmed"><strong>${uncertain.toLocaleString()}</strong><span>Unconfirmed</span></div>
+            <div class="lesson-campaign-job-metric"><strong>${remaining.toLocaleString()}</strong><span>Remaining</span></div>
+          </div>
+          ${outcomes ? `<details class="lesson-campaign-job-outcomes" data-campaign-id="${escapeHtml(jobId)}" data-campaign-details="outcomes"${outcomesOpen}>
+            <summary>Review skipped, failed or unconfirmed recipients (${outcomeResults.length.toLocaleString()})</summary>
+            <div class="lesson-campaign-preview-list">${outcomes}</div>
+          </details>` : ''}
+        </div>
+        ${active ? `<button type="button" data-cancel-telegram-lesson-campaign="${escapeHtml(jobId)}" ${status === 'cancellation_requested' ? 'disabled' : ''}>${status === 'cancellation_requested' ? 'Stopping…' : 'Stop queue'}</button>` : ''}
+      </div>`;
+    }
+
     async function loadTelegramLessonCampaignJobs() {
+      const container = $('#telegram-lesson-campaign-jobs');
+      const expandedDetails = new Set(
+        [...container.querySelectorAll('details[data-campaign-id][open]')].map(details =>
+          `${details.dataset.campaignId}:${details.dataset.campaignDetails}`)
+      );
       const { jobs } = await api('/api/admin/telegram-lesson-campaigns', {
         forceDashboardRefresh: true
       });
-      $('#telegram-lesson-campaign-jobs').innerHTML = jobs.length
-        ? jobs.map(job => {
-            const active = ['queued', 'running', 'cancellation_requested'].includes(job.status);
-            const progress =
-              `${job.sent} sent · ${job.skipped} skipped · ${job.failed} failed · ${job.uncertain} incomplete of ${job.total}`;
-            const outcomes = (job.recipientResults || [])
-              .filter(result => result.status !== 'sent')
-              .map(result => `<div class="lesson-campaign-preview-item"><strong>${escapeHtml(result.name || result.jid)}</strong><small>${escapeHtml(result.status)}${result.reason ? ` · ${escapeHtml(result.reason)}` : ''}</small></div>`)
-              .join('');
+      container.innerHTML = jobs.length
+        ? jobs.map(job => renderTelegramLessonCampaignJob(job, expandedDetails)).join('')
+        : '<div class="empty">No Telegram lesson campaigns queued.</div>';
+    }
+
+    function formatTelegramCampaignScheduleTime(value) {
+      return new Intl.DateTimeFormat(undefined, {
+        timeZone: 'Africa/Khartoum',
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      }).format(new Date(value));
+    }
+
+    async function loadTelegramLessonCampaignSchedules() {
+      const { schedules } = await api('/api/admin/telegram-lesson-campaign-schedules', {
+        forceDashboardRefresh: true
+      });
+      $('#telegram-lesson-campaign-schedules').innerHTML = schedules.length
+        ? schedules.map(schedule => {
+            const cadence = schedule.frequency === 'weekly'
+              ? `Weekly · ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][schedule.weekday]}`
+              : 'Daily';
+            const latest = schedule.lastRun
+              ? `<small>Last run: ${escapeHtml(schedule.lastRun.status)}${schedule.lastRun.total ? ` · ${schedule.lastRun.total} queued` : ''}${schedule.lastRun.reason ? ` · ${escapeHtml(schedule.lastRun.reason)}` : ''}</small>`
+              : '';
             return `<div class="broadcast-job">
-              <div><strong>${escapeHtml(job.lessonTitles.join(', ') || 'Next lessons')}</strong><small>${escapeHtml(job.status.replaceAll('_', ' '))} · ${escapeHtml(progress)} · ${formatDate(job.createdAt)}</small>${outcomes ? `<details><summary>Skipped or incomplete recipients</summary><div class="lesson-campaign-preview-list">${outcomes}</div></details>` : ''}</div>
-              ${active ? `<button type="button" data-cancel-telegram-lesson-campaign="${escapeHtml(job.id)}" ${job.status === 'cancellation_requested' ? 'disabled' : ''}>${job.status === 'cancellation_requested' ? 'Stopping…' : 'Stop queue'}</button>` : ''}
+              <div><strong>${escapeHtml(schedule.gradeKey)} · ${escapeHtml(cadence)} at ${escapeHtml(schedule.time)} Sudan time</strong><small>${escapeHtml(schedule.status)} · Next: ${escapeHtml(formatTelegramCampaignScheduleTime(schedule.nextRunAt))} · ${schedule.audience === 'selected' ? 'Selected students' : 'All active students'}</small>${latest}</div>
+              ${schedule.status === 'active' ? `<button type="button" data-cancel-telegram-lesson-campaign-schedule="${escapeHtml(schedule.id)}">Stop recurring</button>` : ''}
             </div>`;
           }).join('')
-        : '<div class="empty">No Telegram lesson campaigns queued.</div>';
+        : '<div class="empty">No recurring Telegram campaigns scheduled.</div>';
     }
 
     setInterval(() => {
       if (!$('#section-telegram-lesson-campaigns').classList.contains('active')) return;
-      loadTelegramLessonCampaignJobs().catch(error =>
+      Promise.all([
+        loadTelegramLessonCampaignJobs(),
+        loadTelegramLessonCampaignSchedules()
+      ]).catch(error =>
         showError(`Could not refresh Telegram lesson campaign status: ${error.message}`));
     }, 3000);
 
@@ -13381,7 +13786,8 @@
       } else if ($('#section-telegram-lesson-campaigns').classList.contains('active')) {
         await Promise.all([
           loadTelegramLessonCampaignOptions(),
-          loadTelegramLessonCampaignJobs()
+          loadTelegramLessonCampaignJobs(),
+          loadTelegramLessonCampaignSchedules()
         ]);
       }
     }
@@ -13409,7 +13815,11 @@
           loadTelegramAgentMediaActivity(),
           loadTelegramUserBroadcasts(),
           ...(document.querySelector('#section-telegram-lesson-campaigns').classList.contains('active')
-            ? [loadTelegramLessonCampaignOptions(), loadTelegramLessonCampaignJobs()]
+            ? [
+                loadTelegramLessonCampaignOptions(),
+                loadTelegramLessonCampaignJobs(),
+                loadTelegramLessonCampaignSchedules()
+              ]
             : [])
         ]);
       } catch (error) {
@@ -13611,7 +14021,8 @@
       if (name === 'telegram-lesson-campaigns') {
         Promise.all([
           loadTelegramLessonCampaignOptions(),
-          loadTelegramLessonCampaignJobs()
+          loadTelegramLessonCampaignJobs(),
+          loadTelegramLessonCampaignSchedules()
         ]).catch(error =>
           showError(`Could not load Telegram lesson campaigns: ${error.message}`));
       }
@@ -14425,6 +14836,28 @@
           })
         }).then(loadTelegramLessonCampaignJobs).catch(error => showError(error.message));
       }
+      const cancelTelegramLessonCampaignSchedule =
+        event.target.closest('[data-cancel-telegram-lesson-campaign-schedule]');
+      if (cancelTelegramLessonCampaignSchedule) {
+        (async () => {
+          if (!await dashboardConfirm(
+            'Stop future runs of this recurring campaign? Any run already queued will continue.',
+            {
+              title: 'Stop recurring campaign',
+              confirmText: 'Stop recurring',
+              variant: 'danger'
+            }
+          )) return;
+          await api('/api/admin/telegram-lesson-campaign-schedules/cancel', {
+            method: 'POST',
+            body: JSON.stringify({
+              id: cancelTelegramLessonCampaignSchedule
+                .dataset.cancelTelegramLessonCampaignSchedule
+            })
+          });
+          await loadTelegramLessonCampaignSchedules();
+        })().catch(error => showError(error.message));
+      }
       const scheduledButton = event.target.closest('[data-scheduled-action]');
       if (scheduledButton) {
         const action = scheduledButton.dataset.scheduledAction;
@@ -15009,9 +15442,14 @@
     $('#refresh-telegram-lesson-campaigns').addEventListener('click', () =>
       Promise.all([
         loadTelegramLessonCampaignOptions(),
-        loadTelegramLessonCampaignJobs()
+        loadTelegramLessonCampaignJobs(),
+        loadTelegramLessonCampaignSchedules()
       ]).catch(error =>
         showError(`Could not refresh Telegram lesson campaigns: ${error.message}`)));
+    $('#telegram-lesson-campaign-frequency').addEventListener('change', () => {
+      $('#telegram-lesson-campaign-weekday-field').hidden =
+        $('#telegram-lesson-campaign-frequency').value !== 'weekly';
+    });
     $('#telegram-lesson-campaign-active-days').addEventListener('change', () => {
       invalidateTelegramLessonCampaignPreview();
       loadTelegramLessonCampaignOptions({ resetSelection: true }).catch(error =>
@@ -15062,6 +15500,8 @@
         telegramLessonCampaignPreviewId = preview.previewId;
         $('#telegram-lesson-campaign-preview').hidden = false;
         $('#telegram-lesson-campaign-queue-button').disabled = !preview.canQueue;
+        $('#telegram-lesson-campaign-schedule-button').disabled =
+          !preview.canQueue || getTelegramLessonCampaignInput().mode !== 'next';
         $('#telegram-lesson-campaign-preview-heading').textContent =
           preview.total
             ? `Ready for ${preview.total.toLocaleString()} student${preview.total === 1 ? '' : 's'}`
@@ -15105,6 +15545,44 @@
         await loadTelegramLessonCampaignJobs();
       } catch (error) {
         status.textContent = `Could not queue campaign: ${error.message}`;
+        invalidateTelegramLessonCampaignPreview();
+      } finally {
+        button.disabled = !telegramLessonCampaignPreviewId;
+      }
+    });
+    $('#telegram-lesson-campaign-schedule-button').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      const status = $('#telegram-lesson-campaign-form-status');
+      if (!telegramLessonCampaignPreviewId) return;
+      const frequency = $('#telegram-lesson-campaign-frequency').value;
+      const time = $('#telegram-lesson-campaign-time').value;
+      const weekday = Number($('#telegram-lesson-campaign-weekday').value);
+      const cadence = frequency === 'weekly'
+        ? `every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekday]}`
+        : 'every day';
+      if (!await dashboardConfirm(
+        `Schedule this campaign to send ${cadence} at ${time} Sudan time? Each run recalculates eligible students and their next lessons.`,
+        { title: 'Schedule recurring campaign', confirmText: 'Schedule campaign' }
+      )) return;
+      button.disabled = true;
+      status.textContent = 'Saving recurring Telegram campaign…';
+      try {
+        const result = await api('/api/admin/telegram-lesson-campaign-schedules', {
+          method: 'POST',
+          body: JSON.stringify({
+            previewId: telegramLessonCampaignPreviewId,
+            frequency,
+            time,
+            weekday
+          })
+        });
+        telegramLessonCampaignPreviewId = null;
+        $('#telegram-lesson-campaign-preview').hidden = true;
+        status.textContent =
+          `Recurring campaign saved. First run: ${formatTelegramCampaignScheduleTime(result.nextRunAt)} Sudan time.`;
+        await loadTelegramLessonCampaignSchedules();
+      } catch (error) {
+        status.textContent = `Could not schedule campaign: ${error.message}`;
         invalidateTelegramLessonCampaignPreview();
       } finally {
         button.disabled = !telegramLessonCampaignPreviewId;

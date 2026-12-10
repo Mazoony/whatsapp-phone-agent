@@ -124,6 +124,11 @@ import {
   resolveTelegramLessonCampaignPlans
 } from './telegram_lesson_campaigns.js';
 import {
+  getNextTelegramLessonCampaignRunAt,
+  TELEGRAM_LESSON_CAMPAIGN_TIME_ZONE,
+  validateTelegramLessonCampaignRecurrence
+} from './telegram_lesson_campaign_schedule.js';
+import {
   createStudentWorkbookManager,
   STUDENT_WORKBOOK_FILE,
   STUDENT_WORKBOOK_SOURCE_FILES
@@ -195,6 +200,8 @@ const TELEGRAM_USER_BROADCAST_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'teleg
 const TELEGRAM_USER_BROADCAST_STATE_FILE = path.join(ROOT_DIR, 'data', 'telegram_user_broadcast_state.json');
 const TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'telegram_lesson_campaigns.json');
 const TELEGRAM_LESSON_CAMPAIGN_STATE_FILE = path.join(ROOT_DIR, 'data', 'telegram_lesson_campaign_state.json');
+const TELEGRAM_LESSON_CAMPAIGN_SCHEDULES_FILE =
+  path.join(ROOT_DIR, 'data', 'telegram_lesson_campaign_schedules.json');
 const MESSAGE_REQUESTS_FILE = path.join(ROOT_DIR, 'data', 'message_requests.json');
 const DASHBOARD_DATA_SOURCE_FILES = [
   HISTORY_FILE,
@@ -3403,6 +3410,7 @@ export function createAdminDashboardServer({
     requests: TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE,
     state: TELEGRAM_LESSON_CAMPAIGN_STATE_FILE
   },
+  telegramLessonCampaignSchedulesFile = TELEGRAM_LESSON_CAMPAIGN_SCHEDULES_FILE,
   generateAnswerKey = generateLessonAnswerKey,
   whatsappLessonSkipRequestsFile = WHATSAPP_LESSON_SKIP_REQUESTS_FILE,
   telegramLessonSkipRequestsFile = TELEGRAM_LESSON_SKIP_REQUESTS_FILE
@@ -3906,7 +3914,19 @@ export function createAdminDashboardServer({
         studentsByUserId.set(userId, student);
       }
     }
-    return [...studentsByUserId.values()];
+    const uniqueStudents = [...studentsByUserId.values()];
+    const paymentStatusByStudent = new Map(
+      studentPaymentLedger.getCurrentForStudents(
+        uniqueStudents.flatMap(student => {
+          const enrolledAt = getLessonPaymentStartAt(student.progress);
+          return enrolledAt ? [{ studentKey: student.jid, enrolledAt }] : [];
+        })
+      ).map(current => [current.studentKey, current.payment?.status])
+    );
+    return uniqueStudents.map(student => ({
+      ...student,
+      paymentVerified: paymentStatusByStudent.get(student.jid) === 'paid'
+    }));
   };
   const buildTelegramLessonCampaignPreview = (input, now = Date.now()) => {
     const {
@@ -3918,14 +3938,16 @@ export function createAdminDashboardServer({
       lessonIds,
       lessonCount
     } = input || {};
-    if (audience !== 'all-active' && audience !== 'selected') {
-      throw new Error('Choose all active students or selected students.');
+    if (!['all-active', 'paid', 'selected'].includes(audience)) {
+      throw new Error('Choose all active students, paid students, or selected students.');
     }
     const activeStudents = getActiveTelegramLessonCampaignStudents(activeDays, now);
     const gradeStudents = activeStudents.filter(student => student.gradeKey === gradeKey);
     let students;
     if (audience === 'all-active') {
       students = gradeStudents;
+    } else if (audience === 'paid') {
+      students = gradeStudents.filter(student => student.paymentVerified);
     } else {
       if (!Array.isArray(jids) || jids.length === 0 ||
           jids.length > MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS ||
@@ -6563,7 +6585,15 @@ export function createAdminDashboardServer({
         const now = Date.now();
         const activeDays = Number.parseInt(requestUrl.searchParams.get('activeDays') || '7', 10);
         const students = getActiveTelegramLessonCampaignStudents(activeDays, now)
-          .map(({ jid, name, gradeKey, progress, privateChatId, botBlocked, lastIncomingAt }) => ({
+          .map(({
+            jid,
+            name,
+            gradeKey,
+            progress,
+            privateChatId,
+            botBlocked,
+            lastIncomingAt
+          }) => ({
             jid,
             name,
             gradeKey,
@@ -6694,6 +6724,152 @@ export function createAdminDashboardServer({
         });
       }).catch(error => {
         console.error('[Admin Dashboard] Could not queue Telegram lesson campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaign-schedules') {
+      try {
+        const state = readJsonFileOr(telegramLessonCampaignSchedulesFile, { schedules: [] });
+        if (!state || !Array.isArray(state.schedules)) {
+          throw new Error('Invalid Telegram lesson campaign schedule file.');
+        }
+        sendJson(res, 200, {
+          schedules: state.schedules.slice(-50).reverse().map(schedule => ({
+            id: schedule.id,
+            gradeKey: schedule.input.gradeKey,
+            audience: schedule.input.audience,
+            frequency: schedule.frequency,
+            time: schedule.time,
+            weekday: schedule.weekday,
+            timeZone: schedule.timeZone,
+            status: schedule.status,
+            nextRunAt: schedule.nextRunAt,
+            lastRun: schedule.lastRun || null,
+            createdAt: schedule.createdAt
+          }))
+        });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not load recurring Telegram campaigns:', error.message);
+        sendJson(res, 500, { error: 'Could not load recurring Telegram campaigns.' });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaign-schedules') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Recurring Telegram campaigns can only be scheduled from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (typeof body.previewId !== 'string') {
+          sendJson(res, 400, { error: 'Preview the Telegram lesson campaign before scheduling it.' });
+          return;
+        }
+        const recurrence = validateTelegramLessonCampaignRecurrence(body);
+        const now = Date.now();
+        pruneTelegramLessonCampaignPreviews(now);
+        const preview = telegramLessonCampaignPreviews.get(body.previewId);
+        if (!preview) {
+          sendJson(res, 409, { error: 'This campaign preview expired. Preview it again before scheduling.' });
+          return;
+        }
+        if (preview.input.mode !== 'next') {
+          sendJson(res, 400, { error: 'Recurring campaigns must use each student’s next lessons.' });
+          return;
+        }
+        const fresh = buildTelegramLessonCampaignPreview(preview.input, now);
+        const freshSnapshot = JSON.stringify(
+          fresh.catalog.lessonsConfig[preview.input.gradeKey]?.lessons || []
+        );
+        if (JSON.stringify(fresh.plans) !== JSON.stringify(preview.plans) ||
+            JSON.stringify(fresh.excluded) !== JSON.stringify(preview.excluded) ||
+            fresh.candidateCount !== preview.candidateCount ||
+            freshSnapshot !== preview.lessonsSnapshot) {
+          telegramLessonCampaignPreviews.delete(body.previewId);
+          sendJson(res, 409, {
+            error: 'Student activity, progress, or lesson content changed after preview. Review a new preview before scheduling.'
+          });
+          return;
+        }
+        const state = readJsonFileOr(telegramLessonCampaignSchedulesFile, { schedules: [] });
+        if (!state || !Array.isArray(state.schedules)) {
+          throw new Error('Invalid Telegram lesson campaign schedule file.');
+        }
+        if (state.schedules.filter(item => item.status === 'active').length >= 50) {
+          sendJson(res, 409, { error: 'You can have at most 50 active recurring campaigns.' });
+          return;
+        }
+        const createdAt = new Date(now).toISOString();
+        const schedule = {
+          id: randomUUID(),
+          input: {
+            ...preview.input,
+            jids: Array.isArray(preview.input.jids) ? [...preview.input.jids] : []
+          },
+          ...recurrence,
+          timeZone: TELEGRAM_LESSON_CAMPAIGN_TIME_ZONE,
+          nextRunAt: getNextTelegramLessonCampaignRunAt({
+            after: now,
+            ...recurrence,
+            timeZone: TELEGRAM_LESSON_CAMPAIGN_TIME_ZONE
+          }),
+          status: 'active',
+          createdAt,
+          updatedAt: createdAt,
+          lastRun: null
+        };
+        state.schedules.push(schedule);
+        fs.mkdirSync(path.dirname(telegramLessonCampaignSchedulesFile), { recursive: true });
+        writeJsonFile(telegramLessonCampaignSchedulesFile, state);
+        telegramLessonCampaignPreviews.delete(body.previewId);
+        sendJson(res, 201, {
+          id: schedule.id,
+          status: schedule.status,
+          nextRunAt: schedule.nextRunAt,
+          timeZone: schedule.timeZone
+        });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not schedule recurring Telegram campaign:', error.message);
+        sendJson(res, 400, { error: error.message });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/telegram-lesson-campaign-schedules/cancel') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Recurring Telegram campaigns can only be changed from this local dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (typeof body.id !== 'string') {
+          sendJson(res, 400, { error: 'A recurring Telegram campaign ID is required.' });
+          return;
+        }
+        const state = readJsonFileOr(telegramLessonCampaignSchedulesFile, { schedules: [] });
+        if (!state || !Array.isArray(state.schedules)) {
+          throw new Error('Invalid Telegram lesson campaign schedule file.');
+        }
+        const schedule = state.schedules.find(item => item.id === body.id);
+        if (!schedule) {
+          sendJson(res, 404, { error: 'Recurring Telegram campaign was not found.' });
+          return;
+        }
+        if (schedule.status !== 'active') {
+          sendJson(res, 409, { error: 'This recurring Telegram campaign is already stopped.' });
+          return;
+        }
+        schedule.status = 'cancelled';
+        schedule.updatedAt = new Date().toISOString();
+        fs.mkdirSync(path.dirname(telegramLessonCampaignSchedulesFile), { recursive: true });
+        writeJsonFile(telegramLessonCampaignSchedulesFile, state);
+        sendJson(res, 200, { id: schedule.id, status: schedule.status });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not cancel recurring Telegram campaign:', error.message);
         sendJson(res, 400, { error: error.message });
       });
       return;

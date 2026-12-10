@@ -29,6 +29,8 @@ In a configured lessons group, `/lesson` privately sends the student the availab
 
 The Telegram dashboard's **Lesson campaigns** section can send one or several consecutive grammar lessons to active students' private chats. Choose a grade, an activity window, recipients, and either a specific lesson sequence or each student's next lessons. Preview each recipient's assignment and exclusions before confirming. Campaign materials are sent together, while exercises remain assigned and graded in order; students must finish the current campaign exercise before navigating to another lesson.
 
+Telegram campaigns can also be scheduled daily or weekly at a chosen Sudan-local time. Recurring runs use each student's then-current next lessons and activity eligibility; students with an unfinished exercise or unavailable materials are skipped for that run. Stop a recurring schedule from the dashboard to prevent future runs. If the Telegram agent was offline at a scheduled time, it queues one run when it reconnects and advances to the next future occurrence rather than replaying every missed run.
+
 Telegram gender personalization uses local records only. Manually confirmed genders and explicit student self-descriptions can inform an exact normalized first-name match; conflicting records remain unidentified. Per-student manual settings take precedence, and names are not sent to an external service.
 
 For sending Telegram announcements from a personal account, configure `TELEGRAM_CLIENT_API_ID` and `TELEGRAM_CLIENT_API_HASH`, then start the separate sender described below.

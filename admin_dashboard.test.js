@@ -6299,6 +6299,8 @@ test('Telegram lesson campaigns preview private recipients and queue ordered pla
     grade_3_secondary: { name: 'Third Secondary', lessons }
   }));
   const telegramProgressFile = path.join(temporaryDirectory, 'telegram_progress.json');
+  const paymentLedgerFile = path.join(temporaryDirectory, 'student_payment_ledger.json');
+  const lessonStartedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
   const telegramProgress = {
     'telegram:-100123:44': {
       telegramChatId: '-100123',
@@ -6306,6 +6308,7 @@ test('Telegram lesson campaigns preview private recipients and queue ordered pla
       telegramPrivateChatId: '44',
       name: 'New student',
       grade: 'grade_3_secondary',
+      firstLessonStartedAt: lessonStartedAt,
       status: 'awaiting_content',
       activityTimestamps: [new Date().toISOString()]
     },
@@ -6331,13 +6334,20 @@ test('Telegram lesson campaigns preview private recipients and queue ordered pla
     }
   };
   fs.writeFileSync(telegramProgressFile, JSON.stringify(telegramProgress));
+  createStudentPaymentLedger(paymentLedgerFile).setStatus('telegram:-100123:44', {
+    enrolledAt: lessonStartedAt,
+    status: 'paid'
+  });
   const requestsFile = path.join(temporaryDirectory, 'campaigns.json');
   const stateFile = path.join(temporaryDirectory, 'campaign-state.json');
+  const schedulesFile = path.join(temporaryDirectory, 'campaign-schedules.json');
   const server = createAdminDashboardServer({
     telegramProgressFile,
+    paymentLedgerFile,
     telegramClassGroups: { '-100123': 'grade_3_secondary' },
     telegramBlockedRecipientsFile: path.join(temporaryDirectory, 'blocked.json'),
     telegramLessonCampaignFiles: { requests: requestsFile, state: stateFile },
+    telegramLessonCampaignSchedulesFile: schedulesFile,
     lessonsFile,
     lessonMediaDirectory: temporaryDirectory
   });
@@ -6375,6 +6385,21 @@ test('Telegram lesson campaigns preview private recipients and queue ordered pla
       ['lesson_2', 'lesson_3']
     ]);
     assert.match(preview.excluded[0].reason, /exercise is already underway/);
+
+    const paidPreviewResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/preview`,
+      {
+        audience: 'paid',
+        activeDays: 7,
+        gradeKey: 'grade_3_secondary',
+        mode: 'next',
+        lessonCount: 1
+      }
+    );
+    assert.equal(paidPreviewResponse.status, 200);
+    const paidPreview = await paidPreviewResponse.json();
+    assert.equal(paidPreview.candidateCount, 1);
+    assert.deepEqual(paidPreview.plans.map(plan => plan.privateChatId), ['44']);
 
     const queueResponse = await request(
       `${origin}/api/admin/telegram-lesson-campaigns/queue`,
@@ -6417,6 +6442,45 @@ test('Telegram lesson campaigns preview private recipients and queue ordered pla
     assert.equal(cancelResponse.status, 200);
     const cancelledStatus = await fetch(`${origin}/api/admin/telegram-lesson-campaigns`);
     assert.equal((await cancelledStatus.json()).jobs[0].status, 'cancelled');
+
+    const recurringPreviewResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaigns/preview`,
+      {
+        audience: 'all-active',
+        activeDays: 7,
+        gradeKey: 'grade_3_secondary',
+        mode: 'next',
+        lessonCount: 1
+      }
+    );
+    assert.equal(recurringPreviewResponse.status, 200);
+    const recurringPreview = await recurringPreviewResponse.json();
+    const scheduleResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaign-schedules`,
+      {
+        previewId: recurringPreview.previewId,
+        frequency: 'weekly',
+        weekday: 5,
+        time: '18:30'
+      }
+    );
+    assert.equal(scheduleResponse.status, 201);
+    const scheduled = await scheduleResponse.json();
+    assert.ok(Date.parse(scheduled.nextRunAt) > Date.now());
+    assert.equal(scheduled.timeZone, 'Africa/Khartoum');
+    const schedulesResponse = await fetch(
+      `${origin}/api/admin/telegram-lesson-campaign-schedules`
+    );
+    const schedules = await schedulesResponse.json();
+    assert.equal(schedules.schedules[0].id, scheduled.id);
+    assert.equal(schedules.schedules[0].frequency, 'weekly');
+
+    const stopScheduleResponse = await request(
+      `${origin}/api/admin/telegram-lesson-campaign-schedules/cancel`,
+      { id: scheduled.id }
+    );
+    assert.equal(stopScheduleResponse.status, 200);
+    assert.equal((await stopScheduleResponse.json()).status, 'cancelled');
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
