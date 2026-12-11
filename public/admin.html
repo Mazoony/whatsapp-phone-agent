@@ -854,8 +854,10 @@
     .telegram-class-trend-legend span { display: inline-flex; align-items: center; gap: 4px; }
     .telegram-class-trend-legend i { width: 9px; height: 3px; border-radius: 2px; background: var(--line-chart-primary); }
     .telegram-class-trend-legend span + span i { background: var(--line-chart-comparison); }
-    .telegram-stats-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin-top: 15px; }
+    .telegram-stats-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-top: 15px; }
     .telegram-stat-card { min-height: 82px; padding: 11px 13px; }
+    .telegram-stat-primary { grid-column: span 2; grid-row: span 2; display: grid; align-content: center; gap: 8px; padding: 20px; box-shadow: inset 3px 0 var(--green); }
+    .telegram-stat-primary .telegram-stat-value { color: var(--green); font-size: clamp(32px, 3vw, 46px); line-height: 1; }
     .telegram-stat-label { display: block; }
     .telegram-stat-value { display: block; margin-top: 0; letter-spacing: -.4px; }
     .telegram-stat-foot { margin-top: 0; }
@@ -955,6 +957,8 @@
     .telegram-progress-presence { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
     @media (max-width: 700px) {
       .telegram-stats-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .telegram-stat-primary { grid-column: 1 / -1; grid-row: auto; }
+      .telegram-stat-primary .telegram-stat-value { font-size: 34px; }
       .telegram-chart-toolbar { align-items: stretch; flex-direction: column; }
       .telegram-period-presets { justify-self: start; }
       .telegram-chart-insights { gap: 5px; }
@@ -2931,7 +2935,7 @@
             <p>Primary group membership, online presence, and unique tracked learner joins. Both charts share the selected date range.</p>
           </div>
           <div class="telegram-stats-summary" id="telegram-stats-summary" aria-live="polite">
-            <div class="telegram-stat-card stat-card"><div class="telegram-stat-label stat-card-label">Primary group members</div><div class="telegram-stat-value stat-card-value">Loading…</div></div>
+            <div class="telegram-stat-card telegram-stat-primary stat-card"><div class="telegram-stat-label stat-card-label">Primary group members</div><div class="telegram-stat-value stat-card-value">Loading…</div></div>
             <div class="telegram-stat-card stat-card"><div class="telegram-stat-label stat-card-label">Online now</div><div class="telegram-online-state"><i class="telegram-online-dot"></i><span>Checking status…</span></div></div>
             <div class="telegram-stat-card stat-card"><div class="telegram-stat-label stat-card-label">Tracked learners</div><div class="telegram-stat-value stat-card-value">—</div></div>
             <div class="telegram-stat-card stat-card"><div class="telegram-stat-label stat-card-label">Joined today</div><div class="telegram-stat-value stat-card-value">—</div></div>
@@ -7352,7 +7356,7 @@
             ? 'Telegram did not return an online count on the last sync.'
             : 'Waiting for the Telegram account sender to sync presence.';
       summary.innerHTML = `
-        <div class="telegram-stat-card stat-card">
+        <div class="telegram-stat-card telegram-stat-primary stat-card">
           <div class="telegram-stat-label stat-card-label">Primary group members</div>
           <div class="telegram-stat-value stat-card-value">${escapeHtml(memberValue)}</div>
           <div class="telegram-stat-foot stat-card-helper">${escapeHtml(memberFoot)}</div>
