@@ -214,6 +214,71 @@
           "9: he had a visa",
           "10: they trained harder"
         ]
+      },
+      {
+        "id": "lesson_13",
+        "title": "Past Simple Affirmative",
+        "videoFile": "media/lessons/grade_3_secondary/Past_Simple_Affirmative.mp4",
+        "caption": "🎬 Past Simple Affirmative | مستر مازن (eShool)",
+        "introMessage": "يا هلا بيك! في الحصة دي حنتدرب على الماضي البسيط المثبت مع الأفعال المنتظمة وغير المنتظمة.",
+        "taskMessage": "📝 *تمرين Past Simple Affirmative*\n\nComplete each sentence with the correct Past Simple form of the verb in brackets.\n\n1. She ______ her grandmother yesterday. (visit)\n\n2. Ahmed ______ to school last Monday. (go)\n\n3. They ______ football last weekend. (play)\n\n4. My mother ______ dinner last night. (cook)\n\n5. We ______ a new house two years ago. (buy)\n\n6. He ______ English when he was young. (study)\n\n7. I ______ a letter to my friend yesterday. (write)\n\n8. The students ______ the examination last week. (finish)\n\n9. My father ______ to work early yesterday. (leave)\n\n10. She ______ a beautiful dress last month. (wear)\n\n11. They ______ the classroom yesterday. (clean)\n\n✍️ Send your answers numbered from 1 to 11.",
+        "answerKey": [
+          "1. visited — Add -ed to the regular verb visit.",
+          "2. went — Go is irregular.",
+          "3. played — Play is regular; add -ed.",
+          "4. cooked — Add -ed to the regular verb cook.",
+          "5. bought — Buy is irregular.",
+          "6. studied — Change y to i and add -ed because studied follows a consonant + y.",
+          "7. wrote — Write is irregular.",
+          "8. finished — Add -ed to the regular verb finish.",
+          "9. left — Leave is irregular.",
+          "10. wore — Wear is irregular.",
+          "11. cleaned — Add -ed to the regular verb clean."
+        ]
+      },
+      {
+        "id": "lesson_14",
+        "title": "Past Simple Negative",
+        "videoFile": "media/lessons/grade_3_secondary/Past_Simple_Negative.mp4",
+        "caption": "🎬 Past Simple Negative | مستر مازن (eShool)",
+        "introMessage": "يا هلا بيك! في الحصة دي حنتدرب على النفي في الماضي البسيط باستخدام did not مع الفعل الأساسي، ومع مراجعة مختارة من الماضي المثبت.",
+        "taskMessage": "📝 *تمرين Past Simple Negative*\n\nComplete each sentence with the correct Past Simple form. Use did not + the base verb for the negative sentences.\n\n1. She ______ her grandmother yesterday. (not/visit)\n\n2. Ahmed ______ to school last Monday. (not/go)\n\n3. They ______ football last weekend. (not/play)\n\n4. My mother ______ dinner last night. (not/cook)\n\n5. We ______ a new house two years ago. (not/buy)\n\n6. He ______ English yesterday. (not/study)\n\n7. I ______ a letter to my friend last week. (not/write)\n\n8. The students ______ the examination last week. (not/finish)\n\n*Review: Past Simple Affirmative*\n\n9. My father ______ to work early yesterday. (leave)\n\n10. She ______ a beautiful dress last month. (wear)\n\n11. They ______ the classroom yesterday. (clean)\n\n✍️ Send your answers numbered from 1 to 11.",
+        "answerKey": [
+          "1. did not visit — Use did not + the base verb.",
+          "2. did not go — Go is irregular, but after did not use the base form go.",
+          "3. did not play — Use did not + the base verb play.",
+          "4. did not cook — Use did not + the base verb cook.",
+          "5. did not buy — Buy is irregular, but after did not use the base form buy.",
+          "6. did not study — Use did not + the base verb study.",
+          "7. did not write — Write is irregular, but after did not use the base form write.",
+          "8. did not finish — Use did not + the base verb finish.",
+          "9. left — Affirmative review: Leave is irregular.",
+          "10. wore — Affirmative review: Wear is irregular.",
+          "11. cleaned — Affirmative review: Add -ed to clean."
+        ]
+      },
+      {
+        "id": "lesson_15",
+        "title": "Past Simple Interrogative",
+        "videoFile": "media/lessons/grade_3_secondary/Past_Simple_Interrogative.mp4",
+        "caption": "🎬 Past Simple Interrogative | مستر مازن (eShool)",
+        "introMessage": "يا هلا بيك! في الحصة دي حنتدرب على تكوين الأسئلة في الماضي البسيط، بأسئلة WH وأسئلة نعم/لا.",
+        "taskMessage": "📝 *تمرين Past Simple Interrogative*\n\nComplete each question with the correct Past Simple interrogative form. Use did + the base verb.\n\n1. What ______ you ______ yesterday? (eat)\n\n2. Did your mother ______ dinner last night? (cook)\n\n3. Where did she ______ last weekend? (go)\n\n4. ______ you ______ a new house last year? (buy)\n\n5. When ______ they ______ at the airport? (arrive)\n\n6. Why did he ______ early? (leave)\n\n7. Did he ______ English yesterday? (study)\n\n8. How ______ you ______ to school yesterday? (travel)\n\n9. Which book did Ahmed ______? (buy)\n\n10. ______ they ______ the classroom yesterday? (clean)\n\n11. Who did you ______ yesterday? (visit)\n\n12. What ______ she ______ last night? (cook)\n\n13. Did she ______ a letter last week? (write)\n\n✍️ Send your answers numbered from 1 to 13.",
+        "answerKey": [
+          "1. did / eat — What did you eat yesterday?",
+          "2. cook — Did your mother cook dinner last night?",
+          "3. go — Where did she go last weekend?",
+          "4. did / buy — Did you buy a new house last year?",
+          "5. did / arrive — When did they arrive at the airport?",
+          "6. leave — Why did he leave early?",
+          "7. study — Did he study English yesterday?",
+          "8. did / travel — How did you travel to school yesterday?",
+          "9. buy — Which book did Ahmed buy?",
+          "10. did / clean — Did they clean the classroom yesterday?",
+          "11. visit — Who did you visit yesterday?",
+          "12. did / cook — What did she cook last night?",
+          "13. write — Did she write a letter last week?"
+        ]
       }
     ],
     "standaloneLessons": [

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Transform, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import {
   constants as zlibConstants,
   createBrotliCompress,
@@ -139,11 +140,16 @@ import {
   OVERVIEW_WORKBOOK_FILE
 } from './overview_workbook.js';
 import { createTelegramSummaryWorkbook } from './telegram_report_workbook.js';
+import { summarizeTelegramStudentCommandUsage } from './telegram_student_command_usage.js';
 import {
   createGoogleSheetsOverviewManager,
   OVERVIEW_GOOGLE_SHEET_STATE_FILE
 } from './google_sheets_overview.js';
 import { createScheduledLessonStore, SCHEDULED_LESSONS_FILE } from './scheduled_lessons.js';
+import {
+  createDashboardAnalyticsStore,
+  DASHBOARD_ANALYTICS_FILE
+} from './dashboard_analytics_store.js';
 import {
   LessonSkipQueue,
   TELEGRAM_LESSON_SKIP_REQUESTS_FILE,
@@ -219,6 +225,8 @@ const AGENT_HEARTBEAT_MAX_AGE_MS = 30_000;
 const TELEGRAM_ACCOUNT_WORKER_HEARTBEAT_MAX_AGE_MS = 30_000;
 const TELEGRAM_GROUP_ROSTER_MAX_AGE_MS = 120_000;
 const TELEGRAM_PRESENCE_MAX_AGE_MS = 120_000;
+const WHATSAPP_ANALYTICS_SNAPSHOT_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const ANALYTICS_SNAPSHOT_RETRY_INTERVAL_MS = 15 * 60 * 1000;
 const DEFAULT_PAGE_SIZE = 30;
 const MAX_PAGE_SIZE = 100;
 const MAX_SEARCH_LENGTH = 120;
@@ -1311,6 +1319,122 @@ function getStudentLessonCompletion(student, platform) {
   };
 }
 
+function getStudentLessonChecklist(student, lessonsConfig, platform) {
+  const grade = lessonsConfig?.[student?.grade];
+  if (!grade) return [];
+  const tracks = [
+    { key: 'grammar', name: 'Grammar', lessons: grade.lessons }
+  ];
+  if (platform === 'Telegram') {
+    tracks.push(
+      { key: 'spine', name: 'SPINE', lessons: grade.standaloneLessons },
+      {
+        key: 'literature',
+        name: 'Literature',
+        lessons: grade.collections?.treasure_island?.lessons
+      }
+    );
+  }
+
+  return tracks.flatMap(({ key, name, lessons }) => {
+    if (!Array.isArray(lessons)) return [];
+    const trackProgress = key === 'grammar'
+      ? student
+      : student.telegramLessonTracks?.[key] || {};
+    const campaignAssignments = [
+      ...(Array.isArray(student.telegramLessonCampaignHistory)
+        ? student.telegramLessonCampaignHistory
+        : []),
+      ...(student.telegramLessonCampaign
+        ? [student.telegramLessonCampaign]
+        : [])
+    ].flatMap(campaign => Array.isArray(campaign?.assignments)
+      ? campaign.assignments.filter(assignment =>
+          assignment.track === key && typeof assignment.lessonId === 'string')
+      : []);
+    const campaignAssignmentsByLesson = new Map();
+    for (const assignment of campaignAssignments) {
+      campaignAssignmentsByLesson.set(assignment.lessonId, assignment);
+    }
+    const activeLessonId = key === 'grammar'
+      ? trackProgress.currentLessonId
+      : trackProgress.activeLessonId;
+    const receivedLessonIds = new Set(
+      (Array.isArray(trackProgress.lessonHistory) ? trackProgress.lessonHistory : [])
+        .filter(lessonId => typeof lessonId === 'string' && lessonId.trim())
+    );
+    const completedLessonIds = new Set(
+      (Array.isArray(trackProgress.completedLessonIds)
+        ? trackProgress.completedLessonIds
+        : [])
+        .filter(lessonId => typeof lessonId === 'string' && lessonId.trim())
+    );
+    const completionCounts = trackProgress.lessonCompletionCounts &&
+      typeof trackProgress.lessonCompletionCounts === 'object' &&
+      !Array.isArray(trackProgress.lessonCompletionCounts)
+      ? trackProgress.lessonCompletionCounts
+      : {};
+    for (const [lessonId, count] of Object.entries(completionCounts)) {
+      if (Number.isSafeInteger(count) && count > 0) completedLessonIds.add(lessonId);
+    }
+    if (typeof activeLessonId === 'string' && activeLessonId.trim()) {
+      receivedLessonIds.add(activeLessonId);
+    }
+    for (const lessonId of completedLessonIds) receivedLessonIds.add(lessonId);
+
+    const activeLessonIndex = Number.isSafeInteger(trackProgress.currentLessonIndex) &&
+      trackProgress.currentLessonIndex >= 0
+      ? trackProgress.currentLessonIndex
+      : lessons.findIndex(lesson => lesson?.id === activeLessonId);
+    return lessons.filter(lesson =>
+      typeof lesson?.id === 'string' && lesson.id.trim()).map((lesson, index) => {
+      const completed = completedLessonIds.has(lesson.id);
+      const campaignAssignment = campaignAssignmentsByLesson.get(lesson.id);
+      const campaignCompleted = campaignAssignment?.taskStatus === 'completed';
+      const hasCampaignDelivery = campaignAssignment?.deliveryStatus === 'sent';
+      const received = hasCampaignDelivery || receivedLessonIds.has(lesson.id) ||
+        (activeLessonIndex >= 0 && index <= activeLessonIndex);
+      const isCompleted = completed || campaignCompleted;
+      const isCurrent = activeLessonId === lesson.id;
+      let status;
+      let campaignStatus = null;
+      if (campaignAssignment) {
+        campaignStatus = campaignAssignment.deliveryStatus === 'failed' ||
+          campaignAssignment.deliveryStatus === 'uncertain'
+          ? 'delivery_failed'
+          : campaignAssignment.taskStatus;
+      }
+      if (isCompleted) {
+        status = 'completed';
+      } else if (isCurrent && trackProgress.status === 'awaiting_reattempt') {
+        status = 'reattempt';
+      } else if (isCurrent && trackProgress.status === 'awaiting_task') {
+        status = 'in_progress';
+      } else if (received) {
+        status = 'received';
+      } else {
+        status = 'not_received';
+      }
+      return {
+        track: key,
+        trackName: name,
+        id: lesson.id,
+        title: campaignAssignment?.title || lesson.title || lesson.id,
+        status,
+        campaignStatus,
+        received,
+        completed: isCompleted,
+        deliveredAt: campaignAssignment?.deliveredAt ||
+          (key === 'grammar'
+            ? student.telegramLessonCampaign?.deliveredAtByLessonId?.[lesson.id] ||
+              (isCurrent ? trackProgress.deliveredAt || null : null)
+          : isCurrent ? trackProgress.deliveredAt || null : null
+          )
+      };
+    });
+  });
+}
+
 function getStudentExerciseScore(student, lessons, platform) {
   const gradeLessons = lessons?.[student.grade]?.lessons || [];
   const receivedLessonIds = new Set(
@@ -1365,6 +1489,319 @@ function getStudentExerciseScore(student, lessons, platform) {
       ? Math.round(correctQuestions / totalQuestions * 100)
       : null
   };
+}
+
+function getUniqueWhatsAppStudentRecords(data) {
+  const students = new Map();
+  for (const [jid, student] of Object.entries(data.progress || {})) {
+    if (!student || typeof student !== 'object' || Array.isArray(student)) continue;
+    const contact = data.contacts?.[jid] || {};
+    const whatsappJid = getPhoneJid(jid, contact.phoneJid, contact.jid, student.phoneJid) || jid;
+    const activityAt = Date.parse(
+      student.lastActivityAt ||
+      student.lastTaskSubmission?.submittedAt ||
+      student.deliveredAt ||
+      student.enrolledAt ||
+      ''
+    );
+    const previous = students.get(whatsappJid);
+    if (!previous || (Number.isFinite(activityAt) &&
+        (!Number.isFinite(previous.activityAt) || activityAt > previous.activityAt))) {
+      students.set(whatsappJid, { jid: whatsappJid, sourceJid: jid, student, contact, activityAt });
+    }
+  }
+  return [...students.values()];
+}
+
+function getUniqueTelegramStudentRecords(data) {
+  return getTelegramUniqueStudentRecords(data.telegramProgress || {}).map(record => ({
+    jid: record.studentKey ||
+      `telegram:${record.student.telegramChatId || ''}:${record.userId}`,
+    name: record.student.name ||
+      (record.student.telegramUsername ? `@${record.student.telegramUsername}` : `Telegram user ${record.userId}`),
+    gradeName: data.lessons?.[record.student.grade]?.name || record.student.grade || '',
+    record
+  }));
+}
+
+export function getDashboardCrossPlatformLearnerSummary(data, learnerLinks = []) {
+  const whatsappStudents = getUniqueWhatsAppStudentRecords(data).map(student => ({
+    jid: student.jid,
+    name: displayName(student.contact, student.sourceJid),
+    gradeName: data.lessons?.[student.student.grade]?.name || student.student.grade || ''
+  }));
+  const telegramStudents = getUniqueTelegramStudentRecords(data).map(student => ({
+    jid: student.jid,
+    name: student.name,
+    gradeName: student.gradeName
+  }));
+  const parents = new Map();
+  const platforms = new Map();
+  const makeKey = (platform, jid) => `${platform}\u0000${jid}`;
+  for (const student of whatsappStudents) {
+    const key = makeKey('WhatsApp', student.jid);
+    parents.set(key, key);
+    platforms.set(key, 'WhatsApp');
+  }
+  for (const student of telegramStudents) {
+    const key = makeKey('Telegram', student.jid);
+    parents.set(key, key);
+    platforms.set(key, 'Telegram');
+  }
+  const find = key => {
+    let root = key;
+    while (parents.get(root) !== root) root = parents.get(root);
+    while (parents.get(key) !== key) {
+      const next = parents.get(key);
+      parents.set(key, root);
+      key = next;
+    }
+    return root;
+  };
+  const validLinks = [];
+  const whatsappIds = new Set(whatsappStudents.map(student => student.jid));
+  const telegramIds = new Set(telegramStudents.map(student => student.jid));
+  for (const link of learnerLinks) {
+    if (!whatsappIds.has(link.whatsappJid) || !telegramIds.has(link.telegramJid)) continue;
+    const whatsappKey = makeKey('WhatsApp', link.whatsappJid);
+    const telegramKey = makeKey('Telegram', link.telegramJid);
+    const whatsappRoot = find(whatsappKey);
+    const telegramRoot = find(telegramKey);
+    if (whatsappRoot !== telegramRoot) parents.set(telegramRoot, whatsappRoot);
+    validLinks.push(link);
+  }
+  const components = new Map();
+  for (const [key, platform] of platforms) {
+    const root = find(key);
+    const members = components.get(root) || new Set();
+    members.add(platform);
+    components.set(root, members);
+  }
+  return {
+    whatsappStudents,
+    telegramStudents,
+    learnerLinks: validLinks,
+    counts: {
+      whatsappStudents: whatsappStudents.length,
+      telegramStudents: telegramStudents.length,
+      linkedPairs: validLinks.length,
+      matchedLearners: [...components.values()].filter(platformsInGroup =>
+        platformsInGroup.size > 1).length,
+      uniqueLearners: components.size
+    }
+  };
+}
+
+export function getDashboardWhatsAppAnalytics(data, now = Date.now(), timeZone = 'UTC', days = 30) {
+  const calculationStartedAt = performance.now();
+  if (![7, 30, 90].includes(days)) {
+    throw new Error('WhatsApp analytics range must be 7, 30, or 90 days.');
+  }
+  let dateFormatter;
+  try {
+    dateFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+  } catch {
+    throw new Error('The requested timezone is invalid.');
+  }
+  const dateKey = timestamp => {
+    const parts = Object.fromEntries(
+      dateFormatter.formatToParts(new Date(timestampMs(timestamp)))
+        .map(part => [part.type, part.value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
+  const nowTimestamp = timestampMs(now);
+  const endDate = dateKey(nowTimestamp);
+  const dates = getCalendarDatesEndingAt(endDate, days);
+  const dateSet = new Set(dates);
+  const historyLookbackStart = nowTimestamp - (Math.max(days, 30) + 2) * 24 * 60 * 60 * 1000;
+  const dailyByDate = new Map(dates.map(date => [date, {
+    date,
+    incoming: 0,
+    outgoing: 0,
+    activeStudents: new Set(),
+    responseTimes: []
+  }]));
+  const recentSevenDayDates = new Set(getCalendarDatesEndingAt(endDate, 7));
+  const recentThirtyDayDates = new Set(getCalendarDatesEndingAt(endDate, 30));
+  const activeStudentsLastSevenDays = new Set();
+  const activeStudentsLastThirtyDays = new Set();
+  const whatsappStudents = getUniqueWhatsAppStudentRecords(data);
+  const studentByJid = new Map(whatsappStudents.map(student => [student.jid, student]));
+  const statusCounts = {};
+  let lessonsPassed = 0;
+  let lessonsReceived = 0;
+  let exerciseCorrectQuestions = 0;
+  let exerciseTotalQuestions = 0;
+  let manuallyMarkedPaid = 0;
+  for (const studentRecord of whatsappStudents) {
+    const student = studentRecord.student;
+    const status = typeof student.status === 'string' && student.status
+      ? student.status
+      : 'unknown';
+    statusCounts[status] = (statusCounts[status] || 0) + 1;
+    const lessonCompletion = getStudentLessonCompletion(student, 'WhatsApp');
+    lessonsPassed += lessonCompletion.lessonsPassed;
+    lessonsReceived += lessonCompletion.lessonsReceived;
+    const exerciseScore = getStudentExerciseScore(student, data.lessons, 'WhatsApp');
+    exerciseCorrectQuestions += exerciseScore.scoreCorrectQuestions;
+    exerciseTotalQuestions += exerciseScore.scoreTotalQuestions;
+    if (paymentLabelForContact(data, studentRecord.sourceJid)?.label === 'paid') {
+      manuallyMarkedPaid += 1;
+    }
+  }
+
+  const responseTimes = [];
+  let unansweredLatestTurns = 0;
+  const messagesByStudent = new Map();
+  for (const [jid, messages] of Object.entries(data.history || {})) {
+    if (!isDirectChat(jid) || !Array.isArray(messages)) continue;
+    const contact = data.contacts?.[jid] || {};
+    const whatsappJid = getPhoneJid(jid, contact.phoneJid, contact.jid) || jid;
+    if (!studentByJid.has(whatsappJid)) continue;
+    const studentMessages = messagesByStudent.get(whatsappJid) || [];
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      const timestamp = timestampMs(message?.timestamp);
+      if (!Number.isFinite(timestamp) || timestamp <= 0 ||
+          timestamp < historyLookbackStart || timestamp > nowTimestamp) continue;
+      studentMessages.push({ role: message.role, timestamp, order: studentMessages.length });
+    }
+    messagesByStudent.set(whatsappJid, studentMessages);
+  }
+  for (const [whatsappJid, messages] of messagesByStudent) {
+    messages.sort((left, right) => left.timestamp - right.timestamp || left.order - right.order);
+    let pendingStudentMessageAt = null;
+    for (const message of messages) {
+      const date = dateKey(message.timestamp);
+      const daily = dailyByDate.get(date);
+      if (message.role === 'client') {
+        if (recentSevenDayDates.has(date)) activeStudentsLastSevenDays.add(whatsappJid);
+        if (recentThirtyDayDates.has(date)) activeStudentsLastThirtyDays.add(whatsappJid);
+        if (daily) {
+          daily.incoming += 1;
+          daily.activeStudents.add(whatsappJid);
+        }
+        pendingStudentMessageAt = message.timestamp;
+        continue;
+      }
+      if (message.role !== 'agent') continue;
+      if (daily) daily.outgoing += 1;
+      if (pendingStudentMessageAt !== null) {
+        const responseDate = dateKey(pendingStudentMessageAt);
+        const responseDaily = dailyByDate.get(responseDate);
+        if (responseDaily) {
+          const delay = Math.max(0, message.timestamp - pendingStudentMessageAt);
+          responseDaily.responseTimes.push(delay);
+          responseTimes.push(delay);
+        }
+        pendingStudentMessageAt = null;
+      }
+    }
+    if (pendingStudentMessageAt !== null &&
+        dateSet.has(dateKey(pendingStudentMessageAt))) {
+      unansweredLatestTurns += 1;
+    }
+  }
+  for (const [jid, timestampValue] of Object.entries(data.whatsappChatActivity || {})) {
+    if (!isDirectChat(jid)) continue;
+    const contact = data.contacts?.[jid] || {};
+    const whatsappJid = getPhoneJid(jid, contact.phoneJid, contact.jid) || jid;
+    if (!studentByJid.has(whatsappJid)) continue;
+    const timestamp = timestampMs(timestampValue);
+    if (!timestamp || timestamp > nowTimestamp || timestamp < historyLookbackStart) continue;
+    const date = dateKey(timestamp);
+    if (recentSevenDayDates.has(date)) activeStudentsLastSevenDays.add(whatsappJid);
+    if (recentThirtyDayDates.has(date)) activeStudentsLastThirtyDays.add(whatsappJid);
+    dailyByDate.get(date)?.activeStudents.add(whatsappJid);
+  }
+
+  const dailyActivity = dates.map(date => {
+    const daily = dailyByDate.get(date);
+    return {
+      date,
+      incoming: daily.incoming,
+      outgoing: daily.outgoing,
+      activeStudents: daily.activeStudents.size,
+      responseCount: daily.responseTimes.length,
+      medianResponseMs: daily.responseTimes.length ? median(daily.responseTimes) : null
+    };
+  });
+  return {
+    generatedAt: new Date(nowTimestamp).toISOString(),
+    calculationDurationMs: Math.round(performance.now() - calculationStartedAt),
+    timeZone,
+    periodStart: dates[0],
+    periodEnd: endDate,
+    dailyActivity,
+    summary: {
+      students: whatsappStudents.length,
+      activeStudentsLast7Days: activeStudentsLastSevenDays.size,
+      activeStudentsLast30Days: activeStudentsLastThirtyDays.size,
+      lessonsPassed,
+      lessonsReceived,
+      lessonCompletionPercent: lessonsReceived
+        ? Math.round(lessonsPassed / lessonsReceived * 100)
+        : null,
+      exerciseCorrectQuestions,
+      exerciseTotalQuestions,
+      firstAttemptAccuracyPercent: exerciseTotalQuestions
+        ? Math.round(exerciseCorrectQuestions / exerciseTotalQuestions * 100)
+        : null,
+      medianResponseMs: responseTimes.length ? median(responseTimes) : null,
+      averageResponseMs: responseTimes.length
+        ? responseTimes.reduce((total, delay) => total + delay, 0) / responseTimes.length
+        : null,
+      answeredStudentTurns: responseTimes.length,
+      unansweredLatestTurns,
+      manuallyMarkedPaid,
+      statusCounts
+    }
+  };
+}
+
+function makeWhatsAppAnalyticsSnapshot(analytics, crossPlatformCounts) {
+  const { summary } = analytics;
+  return {
+    date: analytics.periodEnd,
+    timeZone: analytics.timeZone,
+    capturedAt: analytics.generatedAt,
+    metrics: {
+      students: summary.students,
+      activeStudentsLast7Days: summary.activeStudentsLast7Days,
+      activeStudentsLast30Days: summary.activeStudentsLast30Days,
+      lessonsPassed: summary.lessonsPassed,
+      lessonsReceived: summary.lessonsReceived,
+      exerciseCorrectQuestions: summary.exerciseCorrectQuestions,
+      exerciseTotalQuestions: summary.exerciseTotalQuestions,
+      manuallyMarkedPaid: summary.manuallyMarkedPaid,
+      medianResponseMs: summary.medianResponseMs,
+      averageResponseMs: summary.averageResponseMs,
+      answeredStudentTurns: summary.answeredStudentTurns,
+      unansweredLatestTurns: summary.unansweredLatestTurns,
+      statusCounts: summary.statusCounts,
+      whatsappStudents: crossPlatformCounts.whatsappStudents,
+      telegramStudents: crossPlatformCounts.telegramStudents,
+      linkedPairs: crossPlatformCounts.linkedPairs,
+      matchedLearners: crossPlatformCounts.matchedLearners,
+      uniqueLearnersAcrossPlatforms: crossPlatformCounts.uniqueLearners
+    }
+  };
+}
+
+function fileUpdatedAt(filePath) {
+  if (!filePath) return null;
+  try {
+    return fs.statSync(filePath).mtime.toISOString();
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
 export function getNextLessonToSkip(student, lessons) {
@@ -1553,6 +1990,7 @@ export function listDashboardStudentProgress(
     const nextLesson = getNextLessonToSkip(student, data.lessons);
     const lessonCompletion = getStudentLessonCompletion(student, 'WhatsApp');
     const exerciseScore = getStudentExerciseScore(student, data.lessons, 'WhatsApp');
+    const lessonProgress = getStudentLessonChecklist(student, data.lessons, 'WhatsApp');
     return {
       jid,
       platform: 'WhatsApp',
@@ -1578,6 +2016,7 @@ export function listDashboardStudentProgress(
       incomingMessagesLast30Days: activity?.incomingMessagesLast30Days || 0,
       activeDaysLast30Days: activity?.activeDatesLast30Days.size || 0,
       lessonsCompleted: student.lessonsCompleted || 0,
+      lessonProgress,
       ...lessonCompletion,
       ...exerciseScore
     };
@@ -1603,6 +2042,7 @@ export function listDashboardStudentProgress(
     const nextLesson = getNextLessonToSkip(student, data.lessons);
     const lessonCompletion = getStudentLessonCompletion(student, 'Telegram');
     const exerciseScore = getStudentExerciseScore(student, data.lessons, 'Telegram');
+    const lessonProgress = getStudentLessonChecklist(student, data.lessons, 'Telegram');
     const submission = student.lastTaskSubmission;
     const submissionTrack = submission?.track || student.activeTelegramTrack || 'grammar';
     const submissionProgress = submissionTrack === 'grammar'
@@ -1624,13 +2064,22 @@ export function listDashboardStudentProgress(
         student.telegramLessonTracks[submissionTrack].completedLessonIds.includes(submission?.lessonId));
     const submissionChecked = Number.isFinite(Date.parse(submission?.checkedAt || '')) ||
       Boolean(submissionEvaluated);
-    const submissionLesson = getTelegramTrackLesson(
-      data.lessons[student.grade],
-      submissionTrack,
-      submission?.lessonId
-    );
+    const submissionCampaignAssignment = submissionTrack === 'grammar'
+      ? student.telegramLessonCampaign?.assignments?.find(assignment =>
+          assignment.lessonId === submission?.lessonId &&
+          assignment.track === submissionTrack)
+      : null;
+    const submissionLesson = submissionCampaignAssignment?.lessonSnapshot ||
+      getTelegramTrackLesson(
+        data.lessons[student.grade],
+        submissionTrack,
+        submission?.lessonId
+      );
     const submissionTaskVersionMatches = submissionLesson &&
       Array.isArray(submissionLesson.answerKey) &&
+      (!submissionCampaignAssignment ||
+        getLessonTaskVersion(submissionLesson) ===
+          submissionCampaignAssignment.taskVersion) &&
       submission?.taskVersion === getLessonTaskVersion(submissionLesson);
     const manualReviewQuestionNumbers = submissionMatchesActiveTask &&
       submissionTaskVersionMatches &&
@@ -1672,6 +2121,7 @@ export function listDashboardStudentProgress(
       incomingMessagesLast30Days: recent30.length,
       activeDaysLast30Days: activeDatesLast30Days.size,
       lessonsCompleted: student.lessonsCompleted || 0,
+      lessonProgress,
       ...lessonCompletion,
       ...exerciseScore,
       needsTeacherReview: manualReviewQuestionNumbers.length > 0,
@@ -2228,8 +2678,10 @@ export function getDashboardOverview(data, now = Date.now(), timeZone = 'UTC', w
   const recentWindow = nowTimestamp - 24 * 60 * 60 * 1000;
   const activeToday = directChats.filter(([, messages]) =>
     timestampMs(latestMessage(messages)?.timestamp) >= recentWindow).length;
-  const progressRecords = Object.values(data.progress);
-  const telegramProgressRecords = Object.values(data.telegramProgress || {});
+  const progressRecords = getUniqueWhatsAppStudentRecords(data)
+    .map(record => record.student);
+  const telegramProgressRecords = getTelegramUniqueStudentRecords(data.telegramProgress || {})
+    .map(record => record.student);
   const today = calendarDateKey(nowTimestamp, timeZone);
   const joinEndDate = weeklyEndDate || today;
   const groupRoster = joinEndDate === today && data.telegramGroupRosterIsFresh === true
@@ -3386,6 +3838,8 @@ export function createAdminDashboardServer({
   telegramUpdateQueueFile = TELEGRAM_UPDATE_QUEUE_FILE,
   telegramAgentControlFile = TELEGRAM_AGENT_CONTROL_FILE,
   telegramProgressFile = TELEGRAM_PROGRESS_FILE,
+  analyticsStateFile = DASHBOARD_ANALYTICS_FILE,
+  enableAnalyticsSnapshots = false,
   overviewWorkbookFile = null,
   telegramGroupMemberHistoryFile = overviewWorkbookFile,
   overviewGoogleSheetStateFile = OVERVIEW_GOOGLE_SHEET_STATE_FILE,
@@ -3472,6 +3926,7 @@ export function createAdminDashboardServer({
   const contactGenders = createContactGenderStore(contactGenderFile);
   const telegramStudentGenders = createTelegramStudentGenderStore(telegramStudentGenderFile);
   const paymentLabels = createContactPaymentLabelsStore(paymentLabelsFile);
+  const dashboardAnalytics = createDashboardAnalyticsStore(analyticsStateFile);
   const studentPaymentLedger = createStudentPaymentLedger(paymentLedgerFile);
   const sendTelegramPaymentMessage = async (chatId, text) => {
     if (isTelegramPrivateChatBlocked(chatId, telegramBlockedRecipientsFile)) {
@@ -3991,6 +4446,105 @@ export function createAdminDashboardServer({
       catalog
     };
   };
+  const isEligibleForNewLesson = (progress, previousLessonIds) => {
+    if (progress?.status !== 'completed') return false;
+    if (progress.currentLessonId === previousLessonIds.at(-1)) return true;
+    const completedLessonIds = new Set(Array.isArray(progress.completedLessonIds)
+      ? progress.completedLessonIds
+      : []);
+    return !progress.currentLessonId &&
+      previousLessonIds.every(lessonId => completedLessonIds.has(lessonId));
+  };
+  const queueNewWhatsAppLesson = (gradeKey, lesson, previousLessonIds, now) => {
+    const data = readDataWithBlockedContacts();
+    const catalog = getLessonCampaignCatalog();
+    const students = getActiveLessonCampaignStudents(data, 365, now)
+      .filter(student =>
+        student.gradeKey === gradeKey &&
+        isEligibleForNewLesson(student.progress, previousLessonIds));
+    const { plans } = resolveLessonCampaignPlans({
+      students,
+      gradeKey,
+      lessonsByGrade: catalog.byGrade,
+      mode: 'next',
+      lessonCount: 1
+    });
+    const recipients = plans.filter(plan => plan.lessonIds[0] === lesson.id);
+    if (!recipients.length) return 0;
+
+    const requests = readJsonFileOr(broadcastFiles.requests, []);
+    if (!Array.isArray(requests)) throw new Error('Invalid WhatsApp broadcast request queue.');
+    for (let offset = 0; offset < recipients.length; offset += MAX_LESSON_CAMPAIGN_RECIPIENTS) {
+      const batch = recipients.slice(offset, offset + MAX_LESSON_CAMPAIGN_RECIPIENTS);
+      const campaignRecipients = Object.fromEntries(batch.map(plan => [
+        plan.jid,
+        {
+          gradeKey: plan.gradeKey,
+          lessonIds: plan.lessonIds,
+          expectedCurrentLessonId: plan.expectedCurrentLessonId,
+          expectedProgressStatus: plan.expectedProgressStatus
+        }
+      ]));
+      requests.push({
+        id: randomUUID(),
+        text: '',
+        attachments: [],
+        jids: batch.map(plan => plan.jid),
+        recipientType: 'es',
+        lessonCampaign: {
+          gradeKey,
+          mode: 'next',
+          source: 'automatic-new-lesson',
+          lessonTitles: [lesson.title || lesson.id],
+          recipients: campaignRecipients
+        },
+        createdAt: new Date(now).toISOString(),
+        cancelled: false
+      });
+    }
+    fs.mkdirSync(path.dirname(broadcastFiles.requests), { recursive: true });
+    writeJsonFile(broadcastFiles.requests, requests);
+    scheduleChange(path.basename(broadcastFiles.requests));
+    return recipients.length;
+  };
+  const queueNewTelegramLesson = (gradeKey, lesson, previousLessonIds, now) => {
+    const catalog = getTelegramLessonCampaignCatalog();
+    const students = getActiveTelegramLessonCampaignStudents(365, now)
+      .filter(student =>
+        student.gradeKey === gradeKey &&
+        isEligibleForNewLesson(student.progress, previousLessonIds));
+    const { plans } = resolveTelegramLessonCampaignPlans({
+      students,
+      gradeKey,
+      lessonsByGrade: catalog.byGrade,
+      mode: 'next',
+      lessonCount: 1
+    });
+    const recipients = plans.filter(plan => plan.lessonIds[0] === lesson.id);
+    if (!recipients.length) return 0;
+
+    const requests = readJsonFileOr(telegramLessonCampaignFiles.requests, []);
+    if (!Array.isArray(requests)) throw new Error('Invalid Telegram lesson campaign queue.');
+    for (let offset = 0; offset < recipients.length; offset += MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS) {
+      const batch = recipients.slice(offset, offset + MAX_TELEGRAM_LESSON_CAMPAIGN_RECIPIENTS);
+      requests.push({
+        id: randomUUID(),
+        telegramLessonCampaign: {
+          gradeKey,
+          mode: 'next',
+          source: 'automatic-new-lesson',
+          lessonTitles: [lesson.title || lesson.id]
+        },
+        recipients: batch,
+        createdAt: new Date(now).toISOString(),
+        cancelled: false
+      });
+    }
+    fs.mkdirSync(path.dirname(telegramLessonCampaignFiles.requests), { recursive: true });
+    writeJsonFile(telegramLessonCampaignFiles.requests, requests);
+    scheduleChange(path.basename(telegramLessonCampaignFiles.requests));
+    return recipients.length;
+  };
   const getTelegramProgressSnapshot = (
     timeZone,
     now = Date.now(),
@@ -4313,6 +4867,22 @@ export function createAdminDashboardServer({
   const scheduleChange = fileName => {
     pendingChanges.add(fileName);
     if (!changeTimer) changeTimer = setTimeout(publishChanges, 100);
+  };
+  const captureWhatsAppAnalyticsSnapshot = timeZone => {
+    const data = readDataWithBlockedContacts();
+    const analytics = getDashboardWhatsAppAnalytics(
+      data,
+      Date.now(),
+      timeZone,
+      30
+    );
+    const identities = getDashboardCrossPlatformLearnerSummary(
+      data,
+      dashboardAnalytics.read().learnerLinks
+    );
+    return dashboardAnalytics.saveSnapshot(
+      makeWhatsAppAnalyticsSnapshot(analytics, identities.counts)
+    );
   };
   const overviewWorkbook = overviewWorkbookFile
     ? createOverviewWorkbookManager({
@@ -4782,6 +5352,16 @@ export function createAdminDashboardServer({
           .reduce((total, date) => total + (joinsByDate.get(date) || 0), 0);
         sendJson(res, 200, {
           telegramStudents: uniqueStudents.length,
+          taskGrading: config.geminiApiKeys.length > 0
+            ? {
+                provider: 'Gemini',
+                fallbackProvider: 'Ollama',
+                fallbackModel: config.ollamaModel
+              }
+            : {
+                provider: 'Ollama',
+                model: config.ollamaModel
+              },
           telegramGenderStatistics,
           telegramLessonsCompleted: sumClassStatistics('lessonsCompleted'),
           telegramLessonCompletionsLast7Days: sumClassStatistics('lessonCompletionsLast7Days'),
@@ -5281,12 +5861,16 @@ export function createAdminDashboardServer({
             ? await readTelegramGroupMemberHistory(telegramGroupMemberHistoryFile)
             : [];
           const activeByDate = new Map();
-          for (const { student } of uniqueTelegramRecords) {
+          const recentSevenDays = getRecentCalendarDates(now, 7, timeZone);
+          const recentSevenDayDateSet = new Set(recentSevenDays);
+          const activeLearnersLast7Days = new Set();
+          for (const { userId, student } of uniqueTelegramRecords) {
             const activeDates = new Set(telegramActivityTimestamps(student)
               .filter(timestamp => timestamp <= now)
               .map(timestamp => calendarDateKey(timestamp, timeZone)));
             for (const date of activeDates) {
               activeByDate.set(date, (activeByDate.get(date) || 0) + 1);
+              if (recentSevenDayDateSet.has(date)) activeLearnersLast7Days.add(userId);
             }
           }
           const groupRoster = getFreshTelegramGroupRoster(telegramAccountState, now);
@@ -5340,8 +5924,14 @@ export function createAdminDashboardServer({
               ? 'available'
               : Number.isFinite(onlineCountUpdatedAt) ? 'stale' : 'unavailable',
             trackedLearners: uniqueTelegramRecords.length,
+            activeLearnersLast7Days: activeLearnersLast7Days.size,
+            activeLearnersByDayLast7Days: recentSevenDays.map(date => ({
+              date,
+              activeLearners: activeByDate.get(date) || 0
+            })),
             joinsToday: joinsByDate.get(today) || 0,
             joinsLast7Days,
+            commandUsage: summarizeTelegramStudentCommandUsage(telegramProgress),
             periodStart: dailyStats[0].date,
             periodEnd: requestedEndDate,
             groupMemberHistory,
@@ -5628,6 +6218,124 @@ export function createAdminDashboardServer({
     }
 
     if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/curriculum/video-preview') {
+      const requestedPath = requestUrl.searchParams.get('path') || '';
+      if (!requestedPath) {
+        sendJson(res, 400, { error: 'A lesson video path is required.' });
+        return;
+      }
+
+      let videoPath;
+      let stats;
+      try {
+        const mediaRoot = fs.realpathSync(lessonMediaDirectory);
+        const candidatePath = path.resolve(ROOT_DIR, requestedPath);
+        const candidateRelativePath = path.relative(mediaRoot, candidatePath);
+        if (!candidateRelativePath ||
+            candidateRelativePath.startsWith('..') ||
+            path.isAbsolute(candidateRelativePath)) {
+          sendJson(res, 404, { error: 'Lesson video not found.' });
+          return;
+        }
+
+        videoPath = fs.realpathSync(candidatePath);
+        const realRelativePath = path.relative(mediaRoot, videoPath);
+        if (!realRelativePath ||
+            realRelativePath.startsWith('..') ||
+            path.isAbsolute(realRelativePath)) {
+          sendJson(res, 404, { error: 'Lesson video not found.' });
+          return;
+        }
+        stats = fs.statSync(videoPath);
+        if (!stats.isFile() || stats.size === 0) {
+          sendJson(res, 404, { error: 'Lesson video not found.' });
+          return;
+        }
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          sendJson(res, 404, { error: 'Lesson video not found.' });
+          return;
+        }
+        console.error('[Admin Dashboard] Could not locate lesson video preview:', error.message);
+        sendJson(res, 500, { error: 'Could not load the lesson video preview.' });
+        return;
+      }
+
+      const contentTypes = {
+        '.3gp': 'video/3gpp',
+        '.m4v': 'video/mp4',
+        '.mkv': 'video/x-matroska',
+        '.mov': 'video/quicktime',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm'
+      };
+      const contentType = contentTypes[path.extname(videoPath).toLowerCase()];
+      if (!contentType) {
+        sendJson(res, 404, { error: 'Lesson video not found.' });
+        return;
+      }
+
+      let start = 0;
+      let end = stats.size - 1;
+      let statusCode = 200;
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const rangeMatch = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (!rangeMatch || (!rangeMatch[1] && !rangeMatch[2])) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stats.size}` });
+          res.end();
+          return;
+        }
+        if (!rangeMatch[1]) {
+          const suffixLength = Number(rangeMatch[2]);
+          if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+            res.writeHead(416, { 'Content-Range': `bytes */${stats.size}` });
+            res.end();
+            return;
+          }
+          start = Math.max(0, stats.size - suffixLength);
+        } else {
+          start = Number(rangeMatch[1]);
+          end = rangeMatch[2] ? Number(rangeMatch[2]) : end;
+        }
+        if (!Number.isSafeInteger(start) ||
+            !Number.isSafeInteger(end) ||
+            start < 0 ||
+            start >= stats.size ||
+            end < start) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stats.size}` });
+          res.end();
+          return;
+        }
+        end = Math.min(end, stats.size - 1);
+        statusCode = 206;
+      }
+
+      const headers = {
+        'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1,
+        'Content-Type': contentType,
+        'Content-Disposition': 'inline',
+        'X-Content-Type-Options': 'nosniff'
+      };
+      if (statusCode === 206) {
+        headers['Content-Range'] = `bytes ${start}-${end}/${stats.size}`;
+      }
+      res.writeHead(statusCode, headers);
+      const videoStream = fs.createReadStream(videoPath, { start, end });
+      videoStream.on('error', error => {
+        console.error('[Admin Dashboard] Could not stream lesson video preview:', error.message);
+        if (!res.headersSent) {
+          sendJson(res, 500, { error: 'Could not stream the lesson video preview.' });
+        } else {
+          res.destroy(error);
+        }
+      });
+      videoStream.pipe(res);
+      return;
+    }
+
+    if (req.method === 'GET' &&
         requestUrl.pathname === '/api/admin/curriculum/video-progress') {
       const uploadId = requestUrl.searchParams.get('id') || '';
       if (!/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(uploadId)) {
@@ -5854,6 +6562,16 @@ export function createAdminDashboardServer({
         return;
       }
       readRequestBody(req).then(body => {
+        const isSequentialLesson = body.isStandalone !== true && !body.collectionId;
+        const previousLessonsConfig = isSequentialLesson
+          ? readJsonFileOr(lessonsFile, {})
+          : {};
+        const previousLessons = previousLessonsConfig[body.gradeKey]?.lessons;
+        const previousLessonIds = Array.isArray(previousLessons)
+          ? previousLessons
+              .map(lesson => lesson?.id)
+              .filter(lessonId => typeof lessonId === 'string')
+          : [];
         const result = saveLesson({
           gradeKey: body.gradeKey,
           lesson: body.lesson,
@@ -5865,7 +6583,38 @@ export function createAdminDashboardServer({
           filePath: lessonsFile
         });
         scheduleChange(path.basename(lessonsFile));
-        sendJson(res, 200, result);
+        let automaticLessonDelivery = null;
+        if (isSequentialLesson && result.isNew && previousLessonIds.length > 0) {
+          const now = Date.now();
+          automaticLessonDelivery = {
+            whatsappRecipients: 0,
+            telegramRecipients: 0,
+            errors: []
+          };
+          try {
+            automaticLessonDelivery.whatsappRecipients = queueNewWhatsAppLesson(
+              body.gradeKey,
+              result.lesson,
+              previousLessonIds,
+              now
+            );
+          } catch (error) {
+            console.error('[Admin Dashboard] Could not queue the automatic WhatsApp lesson campaign:', error.message);
+            automaticLessonDelivery.errors.push(`WhatsApp: ${error.message}`);
+          }
+          try {
+            automaticLessonDelivery.telegramRecipients = queueNewTelegramLesson(
+              body.gradeKey,
+              result.lesson,
+              previousLessonIds,
+              now
+            );
+          } catch (error) {
+            console.error('[Admin Dashboard] Could not queue the automatic Telegram lesson campaign:', error.message);
+            automaticLessonDelivery.errors.push(`Telegram: ${error.message}`);
+          }
+        }
+        sendJson(res, 200, { ...result, automaticLessonDelivery });
       }).catch(error => {
         console.error('[Admin Dashboard] Could not save lesson:', error.message);
         sendJson(res, 400, { error: error.message });
@@ -8537,17 +9286,29 @@ export function createAdminDashboardServer({
         const activeLessonId = track === 'grammar'
           ? student?.currentLessonId
           : trackProgress?.activeLessonId;
-        const currentLesson = getTelegramTrackLesson(
-          readJsonFile(lessonsFile)[student?.grade],
-          track,
-          body.currentLessonId
-        );
+        const campaignAssignment = track === 'grammar'
+          ? student?.telegramLessonCampaign?.assignments?.find(assignment =>
+              assignment.lessonId === body.currentLessonId &&
+              assignment.track === track)
+          : null;
+        const currentLesson = campaignAssignment?.lessonSnapshot ||
+          getTelegramTrackLesson(
+            readJsonFile(lessonsFile)[student?.grade],
+            track,
+            body.currentLessonId
+          );
+        const campaignSnapshotValid = !campaignAssignment ||
+          (campaignAssignment.lessonSnapshot &&
+            campaignAssignment.taskVersion ===
+            getLessonTaskVersion(campaignAssignment.lessonSnapshot) &&
+            currentLesson === campaignAssignment.lessonSnapshot);
         const reviewQuestions = new Set(savedSubmission?.reviewQuestionNumbers || []);
         if (!student ||
             student.grade !== savedSubmission?.grade ||
             savedSubmission?.lessonId !== body.currentLessonId ||
             activeLessonId !== body.currentLessonId ||
             !currentLesson ||
+            !campaignSnapshotValid ||
             savedSubmission?.taskVersion !== getLessonTaskVersion(currentLesson) ||
             !Array.isArray(currentLesson.answerKey) ||
             savedSubmission?.submittedAt !== body.submittedAt ||
@@ -8925,6 +9686,85 @@ export function createAdminDashboardServer({
       return;
     }
 
+    if (req.method === 'POST' &&
+        requestUrl.pathname === '/api/admin/whatsapp-analytics/snapshot') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Analytics snapshots must be requested from this dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        const timeZone = typeof body?.timeZone === 'string' ? body.timeZone : '';
+        const snapshot = captureWhatsAppAnalyticsSnapshot(timeZone);
+        sendJson(res, 200, { snapshot });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not save a WhatsApp analytics snapshot:', error.message);
+        const invalidInput = error.message === 'Request body is too large.' ||
+          error.message === 'Request body must contain valid JSON.' ||
+          error.message === 'The requested timezone is invalid.';
+        sendJson(res, invalidInput ? 400 : 500, {
+          error: invalidInput ? error.message : 'Could not save the WhatsApp analytics snapshot.'
+        });
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && requestUrl.pathname === '/api/admin/learner-links') {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Learner links must be managed from this dashboard.' });
+        return;
+      }
+      readRequestBody(req).then(body => {
+        if (typeof body?.whatsappJid !== 'string' || body.whatsappJid.length > 256 ||
+            typeof body?.telegramJid !== 'string' || body.telegramJid.length > 256) {
+          sendJson(res, 400, { error: 'A WhatsApp learner and a Telegram learner are required.' });
+          return;
+        }
+        const data = readDataWithBlockedContacts();
+        const candidates = getDashboardCrossPlatformLearnerSummary(data);
+        if (!candidates.whatsappStudents.some(student => student.jid === body.whatsappJid) ||
+            !candidates.telegramStudents.some(student => student.jid === body.telegramJid)) {
+          sendJson(res, 400, { error: 'Select learners from the current WhatsApp and Telegram lists.' });
+          return;
+        }
+        const link = dashboardAnalytics.addLearnerLink(
+          body.whatsappJid,
+          body.telegramJid
+        );
+        scheduleChange(path.basename(analyticsStateFile));
+        sendJson(res, 200, { link });
+      }).catch(error => {
+        console.error('[Admin Dashboard] Could not save a cross-platform learner link:', error.message);
+        const invalidInput = error.message === 'Request body is too large.' ||
+          error.message === 'Request body must contain valid JSON.';
+        sendJson(res, invalidInput ? 400 : 500, {
+          error: invalidInput ? error.message : 'Could not save the learner link.'
+        });
+      });
+      return;
+    }
+
+    const learnerLinkDeleteMatch =
+      /^\/api\/admin\/learner-links\/([0-9a-f-]{36})$/i.exec(requestUrl.pathname);
+    if (req.method === 'DELETE' && learnerLinkDeleteMatch) {
+      if (!isSameOriginLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'Learner links must be managed from this dashboard.' });
+        return;
+      }
+      try {
+        const removed = dashboardAnalytics.removeLearnerLink(learnerLinkDeleteMatch[1]);
+        if (!removed) {
+          sendJson(res, 404, { error: 'Learner link not found.' });
+          return;
+        }
+        scheduleChange(path.basename(analyticsStateFile));
+        sendJson(res, 200, { removed: true });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not remove a cross-platform learner link:', error.message);
+        sendJson(res, 500, { error: 'Could not remove the learner link.' });
+      }
+      return;
+    }
+
     if (req.method !== 'GET') {
       sendJson(res, 405, { error: 'Method not allowed' });
       return;
@@ -8969,6 +9809,77 @@ export function createAdminDashboardServer({
           });
         } catch (error) {
           sendJson(res, 400, { error: error.message });
+        }
+        return;
+      }
+
+      if (requestUrl.pathname === '/api/admin/whatsapp-analytics') {
+        const timeZone = requestUrl.searchParams.get('timeZone') || 'UTC';
+        const daysValue = requestUrl.searchParams.get('days') || '30';
+        if (!/^(7|30|90)$/.test(daysValue)) {
+          sendJson(res, 400, { error: 'WhatsApp analytics range must be 7, 30, or 90 days.' });
+          return;
+        }
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone });
+        } catch {
+          sendJson(res, 400, { error: 'The requested timezone is invalid.' });
+          return;
+        }
+        try {
+          const now = Date.now();
+          const analytics = getDashboardWhatsAppAnalytics(
+            data,
+            now,
+            timeZone,
+            Number(daysValue)
+          );
+          const state = dashboardAnalytics.read();
+          const crossPlatform = getDashboardCrossPlatformLearnerSummary(
+            data,
+            state.learnerLinks
+          );
+          const whatsappById = new Map(
+            crossPlatform.whatsappStudents.map(student => [student.jid, student])
+          );
+          const telegramById = new Map(
+            crossPlatform.telegramStudents.map(student => [student.jid, student])
+          );
+          const learnerLinks = state.learnerLinks.map(link => ({
+            ...link,
+            whatsappName: whatsappById.get(link.whatsappJid)?.name || 'WhatsApp record unavailable',
+            telegramName: telegramById.get(link.telegramJid)?.name || 'Telegram record unavailable',
+            active: whatsappById.has(link.whatsappJid) && telegramById.has(link.telegramJid)
+          }));
+          const snapshots = state.snapshots.filter(snapshot =>
+            snapshot.timeZone === timeZone &&
+            snapshot.date >= analytics.periodStart &&
+            snapshot.date <= analytics.periodEnd);
+          const agentStatus = getDashboardAgentStatus(
+            readJsonFileOr(agentStatusFile, {}),
+            now
+          );
+          sendJson(res, 200, {
+            ...analytics,
+            crossPlatform: crossPlatform.counts,
+            linkCandidates: {
+              whatsapp: crossPlatform.whatsappStudents,
+              telegram: crossPlatform.telegramStudents
+            },
+            learnerLinks,
+            snapshots,
+            freshness: {
+              calculatedAt: analytics.generatedAt,
+              agentConnectionState: agentStatus.connectionState,
+              agentHeartbeatAt: agentStatus.lastHeartbeatAt,
+              chatHistoryUpdatedAt: fileUpdatedAt(HISTORY_FILE),
+              whatsappProgressUpdatedAt: fileUpdatedAt(progressFile),
+              latestDailySnapshotAt: snapshots.at(-1)?.capturedAt || null
+            }
+          });
+        } catch (error) {
+          console.error('[Admin Dashboard] Could not calculate WhatsApp analytics:', error.message);
+          sendJson(res, 500, { error: 'Could not calculate WhatsApp analytics.' });
         }
         return;
       }
@@ -9279,9 +10190,24 @@ export function createAdminDashboardServer({
     for (const response of eventClients) response.write(': keep-alive\n\n');
   }, 15_000);
   keepAlive.unref();
+  let whatsappAnalyticsSnapshotTimer = null;
+  const scheduleWhatsAppAnalyticsSnapshot = delay => {
+    if (whatsappAnalyticsSnapshotTimer) clearTimeout(whatsappAnalyticsSnapshotTimer);
+    whatsappAnalyticsSnapshotTimer = setTimeout(async () => {
+      try {
+        captureWhatsAppAnalyticsSnapshot('Africa/Khartoum');
+        scheduleWhatsAppAnalyticsSnapshot(WHATSAPP_ANALYTICS_SNAPSHOT_INTERVAL_MS);
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not capture daily WhatsApp analytics:', error.message);
+        scheduleWhatsAppAnalyticsSnapshot(ANALYTICS_SNAPSHOT_RETRY_INTERVAL_MS);
+      }
+    }, delay);
+    whatsappAnalyticsSnapshotTimer.unref?.();
+  };
   server.requestTimeout = 45 * 60 * 1000;
   server.on('close', () => {
     clearInterval(keepAlive);
+    if (whatsappAnalyticsSnapshotTimer) clearTimeout(whatsappAnalyticsSnapshotTimer);
     if (changeTimer) clearTimeout(changeTimer);
     if (workbookRefreshTimer) clearTimeout(workbookRefreshTimer);
     if (overviewWorkbookRefreshTimer) clearTimeout(overviewWorkbookRefreshTimer);
@@ -9294,6 +10220,17 @@ export function createAdminDashboardServer({
   if (studentWorkbook) {
     server.on('listening', () => {
       studentWorkbook.refresh();
+    });
+  }
+  if (enableAnalyticsSnapshots && !dashboardRemoteTarget) {
+    server.on('listening', () => {
+      try {
+        captureWhatsAppAnalyticsSnapshot('Africa/Khartoum');
+        scheduleWhatsAppAnalyticsSnapshot(WHATSAPP_ANALYTICS_SNAPSHOT_INTERVAL_MS);
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not capture daily WhatsApp analytics:', error.message);
+        scheduleWhatsAppAnalyticsSnapshot(ANALYTICS_SNAPSHOT_RETRY_INTERVAL_MS);
+      }
     });
   }
   if (overviewWorkbook) {
@@ -9329,6 +10266,7 @@ if (isMainModule) {
     overviewWorkbookFile: process.env.ADMIN_REMOTE_URL
       ? null
       : OVERVIEW_WORKBOOK_FILE,
+    enableAnalyticsSnapshots: true,
     bridgeToken
   });
   server.listen(port, bindHost, () => {

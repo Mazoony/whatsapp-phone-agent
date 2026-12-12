@@ -77,6 +77,10 @@ import {
 } from './lesson_answer_reminders.js';
 import { recordTelegramLessonAnnouncementOptIn } from './telegram_announcement_recipients.js';
 import {
+  getTelegramStudentCommandName,
+  recordTelegramStudentCommandUsage
+} from './telegram_student_command_usage.js';
+import {
   DAILY_MOTIVATION_REMINDER_MESSAGE,
   formatWeeklyGoalMessage,
   getDueStudentMotivationMessages,
@@ -346,6 +350,19 @@ function getLessonTaskVersion(lesson) {
       ? [lesson.id, 'video-only']
       : taskDefinition))
     .digest('hex');
+}
+
+function snapshotTelegramLessonTask(lesson) {
+  return {
+    id: lesson.id,
+    title: lesson.title || lesson.id,
+    videoFile: lesson.videoFile,
+    taskMessage: lesson.taskMessage,
+    answerKey: JSON.parse(JSON.stringify(lesson.answerKey)),
+    ...(typeof lesson.sourceNotes === 'string' && lesson.sourceNotes.trim()
+      ? { sourceNotes: lesson.sourceNotes.trim() }
+      : {})
+  };
 }
 
 function taskFailureMessage() {
@@ -958,6 +975,7 @@ export class TelegramLessonAgent {
       : typeof message.caption === 'string'
         ? message.caption.trim()
         : '';
+    this.recordStudentCommand(studentKey, text);
     if (text) {
       this.recordTelegramChatMessage(studentKey, 'student', text, {
         initialState: {
@@ -1600,6 +1618,13 @@ export class TelegramLessonAgent {
     this.saveProgress();
   }
 
+  recordStudentCommand(studentKey, text) {
+    const commandName = getTelegramStudentCommandName(text);
+    if (!commandName) return;
+    recordTelegramStudentCommandUsage(this.progress[studentKey], commandName);
+    this.saveProgress();
+  }
+
   recordTelegramChatMessage(studentKey, role, text, { initialState } = {}) {
     if (typeof text !== 'string' || !text.trim()) return;
     const state = this.progress[studentKey] || (initialState
@@ -1704,6 +1729,7 @@ export class TelegramLessonAgent {
     }
     const text = typeof message.text === 'string' ? message.text.trim() : '';
     const found = this.findTelegramStudent(userId);
+    if (found) this.recordStudentCommand(found[0], text);
     if (found && text) this.recordTelegramChatMessage(found[0], 'student', text);
     if (isHelpCommand(text)) {
       await this.bot.sendMessage(String(message.chat.id), getTelegramStudentHelpMessage(), message.message_id);
@@ -2095,6 +2121,13 @@ export class TelegramLessonAgent {
         : state.telegramLessonTracks?.[submittedTrack]?.activeLessonId;
       await this.runStudentOperation(studentKey, async () => {
         const currentState = this.progress[studentKey];
+        const processedMessageKey = Number.isSafeInteger(message.message_id)
+          ? `${message.chat.id}:${message.message_id}`
+          : null;
+        const processedMessageIds = Array.isArray(currentState?.processedTaskMessageIds)
+          ? currentState.processedTaskMessageIds
+          : [];
+        if (processedMessageKey && processedMessageIds.includes(processedMessageKey)) return;
         const currentTaskState = getTrackProgress(currentState, submittedTrack);
         const currentTaskLessonId = submittedTrack === 'grammar'
           ? currentState?.currentLessonId
@@ -2106,6 +2139,13 @@ export class TelegramLessonAgent {
             'الحصة اتغيرت قبل ما أراجع إجابتك. جاوب على تمرين آخر حصة وصلتك.'
           );
           return;
+        }
+        if (processedMessageKey) {
+          currentState.processedTaskMessageIds = [
+            ...processedMessageIds.slice(-499),
+            processedMessageKey
+          ];
+          this.saveProgress();
         }
         const studentName = getStudentName(message.from);
         this.recordStudentActivity(
@@ -2586,6 +2626,11 @@ export class TelegramLessonAgent {
         !Array.isArray(plan.lessonIds) || !plan.lessonIds.length) {
       return { status: 'skipped', reason: 'Invalid Telegram lesson campaign recipient data.' };
     }
+    if (progress.telegramLessonCampaign?.id === campaignId ||
+        (Array.isArray(progress.telegramLessonCampaignHistory) &&
+          progress.telegramLessonCampaignHistory.some(item => item?.id === campaignId))) {
+      return { status: 'skipped', reason: 'This campaign is already assigned to the student.' };
+    }
     if ((progress.currentLessonId || null) !== plan.expectedCurrentLessonId ||
         (progress.status || null) !== plan.expectedProgressStatus ||
         (progress.activeTelegramTrack || null) !== plan.expectedActiveTelegramTrack) {
@@ -2672,6 +2717,36 @@ export class TelegramLessonAgent {
 
     const deliveryChatId = progress.telegramPrivateChatId;
     const sentLessonIds = [];
+    const previousCampaign = progress.telegramLessonCampaign;
+    if (previousCampaign && previousCampaign.id !== campaignId) {
+      if (progress.telegramLessonCampaignHistory !== undefined &&
+          !Array.isArray(progress.telegramLessonCampaignHistory)) {
+        throw new Error('Invalid Telegram lesson campaign history on the student record.');
+      }
+      progress.telegramLessonCampaignHistory ||= [];
+      if (!progress.telegramLessonCampaignHistory.some(item => item.id === previousCampaign.id)) {
+        progress.telegramLessonCampaignHistory.push(previousCampaign);
+      }
+    }
+    progress.telegramLessonCampaign = {
+      id: campaignId,
+      status: 'delivering',
+      activeLessonId: selectedLessons[0].id,
+      pendingLessonIds: selectedLessons.slice(1).map(lesson => lesson.id),
+      assignments: selectedLessons.map((lesson, position) => ({
+        lessonId: lesson.id,
+        track: 'grammar',
+        title: lesson.title || lesson.id,
+        taskVersion: getLessonTaskVersion(lesson),
+        lessonSnapshot: snapshotTelegramLessonTask(lesson),
+        deliveryStatus: 'queued',
+        taskStatus: position === 0 ? 'in_progress' : 'waiting',
+        deliveredAt: null,
+        attempts: []
+      })),
+      deliveredAtByLessonId: {}
+    };
+    this.saveProgress();
     try {
       const firstLesson = selectedLessons[0];
       await this.deliverLesson(
@@ -2683,23 +2758,21 @@ export class TelegramLessonAgent {
       );
       sentLessonIds.push(firstLesson.id);
       const firstProgress = this.progress[studentKey];
-      firstProgress.telegramLessonCampaign = {
-        id: campaignId,
-        pendingLessonIds: [],
-        deliveredAtByLessonId: {
-          [firstLesson.id]: firstProgress.deliveredAt
-        }
-      };
+      const firstAssignment = firstProgress.telegramLessonCampaign.assignments[0];
+      firstAssignment.deliveryStatus = 'sent';
+      firstAssignment.deliveredAt = firstProgress.deliveredAt;
+      firstProgress.telegramLessonCampaign.deliveredAtByLessonId[firstLesson.id] =
+        firstProgress.deliveredAt;
       this.saveProgress();
     } catch (error) {
       const updated = this.progress[studentKey];
-      if (updated?.currentLessonId === selectedLessons[0].id &&
-          ['awaiting_task', 'awaiting_reattempt'].includes(updated.status)) {
-        updated.telegramLessonCampaign = {
-          id: campaignId,
-          pendingLessonIds: [],
-          deliveredAtByLessonId: { [selectedLessons[0].id]: updated.deliveredAt }
-        };
+      const assignment = updated?.telegramLessonCampaign?.assignments?.[0];
+      if (assignment) {
+        assignment.deliveryStatus = updated?.currentLessonId === selectedLessons[0].id
+          ? 'uncertain'
+          : 'failed';
+        assignment.taskStatus = 'delivery_failed';
+        updated.telegramLessonCampaign.status = 'delivery_incomplete';
         this.saveProgress();
       }
       return { status: 'uncertain', reason: error.message };
@@ -2737,44 +2810,121 @@ export class TelegramLessonAgent {
           ...(Array.isArray(updated.lessonHistory) ? updated.lessonHistory : []),
           lesson.id
         ])];
-        updated.telegramLessonCampaign.pendingLessonIds.push(lesson.id);
-        updated.telegramLessonCampaign.deliveredAtByLessonId[lesson.id] =
-          new Date().toISOString();
+        const assignment = updated.telegramLessonCampaign.assignments[position];
+        assignment.deliveryStatus = 'sent';
+        assignment.deliveredAt = new Date().toISOString();
+        updated.telegramLessonCampaign.deliveredAtByLessonId[lesson.id] = assignment.deliveredAt;
         this.saveProgress();
         sentLessonIds.push(lesson.id);
       } catch (error) {
+        const updated = this.progress[studentKey];
+        const assignment = updated?.telegramLessonCampaign?.assignments?.[position];
+        if (assignment) {
+          assignment.deliveryStatus = sentLessonIds.length ? 'uncertain' : 'failed';
+          assignment.taskStatus = 'delivery_failed';
+          updated.telegramLessonCampaign.status = 'delivery_incomplete';
+          updated.telegramLessonCampaign.pendingLessonIds =
+            updated.telegramLessonCampaign.assignments
+              .filter(item => item.deliveryStatus === 'sent' &&
+                item.lessonId !== updated.telegramLessonCampaign.activeLessonId)
+              .map(item => item.lessonId);
+          this.saveProgress();
+        }
         return {
           status: sentLessonIds.length ? 'uncertain' : 'failed',
           reason: `Delivery of ${lesson.title || lesson.id} did not complete: ${error.message}`
         };
       }
     }
+    this.progress[studentKey].telegramLessonCampaign.status = 'active';
+    this.saveProgress();
     return { status: 'sent', sentLessonIds };
+  }
+
+  ensureTelegramCampaignAssignment(state, lesson, lessonId) {
+    const campaign = state.telegramLessonCampaign;
+    if (!campaign || !lesson || !lessonId) return null;
+    if (campaign.assignments !== undefined && !Array.isArray(campaign.assignments)) {
+      throw new Error('Invalid Telegram lesson campaign assignments on the student record.');
+    }
+    campaign.assignments ||= [];
+    const existing = campaign.assignments.find(item =>
+      item.lessonId === lessonId && item.track === 'grammar');
+    if (existing) return existing;
+    const wasDelivered = campaign.activeLessonId === lessonId ||
+      campaign.pendingLessonIds?.includes(lessonId) ||
+      Boolean(campaign.deliveredAtByLessonId?.[lessonId]);
+    if (!wasDelivered) return null;
+
+    const currentTaskVersion = getLessonTaskVersion(lesson);
+    const sentTaskVersion = lessonId === state.currentLessonId
+      ? state.taskVersion
+      : state.exerciseScores?.[lessonId]?.taskVersion;
+    if (!sentTaskVersion || sentTaskVersion !== currentTaskVersion) {
+      campaign.status = 'check_failed';
+      this.saveProgress();
+      return { snapshotUnavailable: true, lessonId };
+    }
+    const assignment = {
+      lessonId,
+      track: 'grammar',
+      title: lesson.title || lessonId,
+      taskVersion: sentTaskVersion,
+      lessonSnapshot: snapshotTelegramLessonTask(lesson),
+      deliveryStatus: 'sent',
+      taskStatus: lessonId === state.currentLessonId ? 'in_progress' : 'waiting',
+      deliveredAt: campaign.deliveredAtByLessonId?.[lessonId] || null,
+      attempts: []
+    };
+    campaign.assignments.push(assignment);
+    this.saveProgress();
+    return assignment;
   }
 
   async advanceTelegramLessonCampaign(state, chatId) {
     const campaign = state.telegramLessonCampaign;
     const nextLessonId = campaign?.pendingLessonIds?.[0];
     if (!nextLessonId) return false;
+    if (campaign.assignments !== undefined && !Array.isArray(campaign.assignments)) {
+      throw new Error('Invalid Telegram lesson campaign assignments on the student record.');
+    }
     const lessons = this.lessonManager.lessonsConfig[state.grade]?.lessons;
     const lessonIndex = Array.isArray(lessons)
       ? lessons.findIndex(lesson => lesson.id === nextLessonId)
       : -1;
-    const lesson = lessons?.[lessonIndex];
-    if (!isReadyLesson(lesson) || lesson.hasExercise === false) {
-      throw new Error(`The next pre-delivered campaign lesson ${nextLessonId} is no longer ready.`);
+    const currentLesson = lessons?.[lessonIndex];
+    let assignment = campaign.assignments?.find(item =>
+      item.lessonId === nextLessonId && item.track === 'grammar');
+    if (!assignment) {
+      assignment = this.ensureTelegramCampaignAssignment(
+        state,
+        currentLesson,
+        nextLessonId
+      );
     }
+    if (!assignment || assignment.snapshotUnavailable ||
+        assignment.deliveryStatus !== 'sent' ||
+        !assignment.lessonSnapshot ||
+        getLessonTaskVersion(assignment.lessonSnapshot) !== assignment.taskVersion) {
+      throw new Error(
+        `The assigned task snapshot for campaign lesson ${nextLessonId} is unavailable or invalid.`
+      );
+    }
+    const lesson = assignment.lessonSnapshot;
 
     campaign.pendingLessonIds.shift();
+    campaign.activeLessonId = lesson.id;
+    assignment.taskStatus = 'in_progress';
     state.activeTelegramTrack = 'grammar';
     state.currentLessonIndex = lessonIndex;
     state.currentLessonId = lesson.id;
     state.status = 'awaiting_task';
-    state.taskVersion = getLessonTaskVersion(lesson);
+    state.taskVersion = assignment.taskVersion;
     state.correctQuestionNumbers = [];
     state.resolvedQuestionNumbers = [];
     state.retryQuestionNumbers = [];
-    state.deliveredAt = campaign.deliveredAtByLessonId[lesson.id] || state.deliveredAt;
+    state.deliveredAt = assignment.deliveredAt ||
+      campaign.deliveredAtByLessonId[lesson.id] || state.deliveredAt;
     this.saveProgress();
     await this.bot.sendMessage(
       chatId,
@@ -2838,6 +2988,7 @@ export class TelegramLessonAgent {
             chatId: String(currentState.telegramPrivateChatId),
             studentKey,
             studentName: currentState.name || 'Student',
+            messageId: submission.messageId,
             submission: submission.text,
             recordSubmission: false,
             expectedTrack: currentTrack,
@@ -3351,16 +3502,6 @@ export class TelegramLessonAgent {
       );
       return;
     }
-    if (state?.activeTelegramTrack &&
-        state.activeTelegramTrack !== 'grammar' &&
-        hasActiveTelegramTask(state)) {
-      await this.bot.sendMessage(
-        chatId,
-        'كمّل تمرين المجموعة الحالية أول قبل التنقل في دروس القواعد.',
-        messageId
-      );
-      return;
-    }
     const grade = state.grade || this.defaultGrade;
     const lessons = this.lessonManager.lessonsConfig[grade]?.lessons || [];
     const currentLessonId = state.currentLessonId ||
@@ -3842,16 +3983,68 @@ export class TelegramLessonAgent {
   }) {
     this.lessonManager.refreshLessonsConfig?.();
     const state = this.progress[studentKey];
-    const { track, taskProgress, lesson } = this.getActiveTelegramTaskContext(
+    const context = this.getActiveTelegramTaskContext(
       state,
       expectedTrack
     );
+    const { track, taskProgress } = context;
     if (!state || !taskProgress) {
       throw new Error(`Active Telegram ${track} task progress is missing for ${studentKey}.`);
     }
     const activeLessonId = track === 'grammar'
       ? state.currentLessonId
       : taskProgress.activeLessonId;
+    const storedAssignments = state.telegramLessonCampaign?.assignments;
+    if (storedAssignments !== undefined && !Array.isArray(storedAssignments)) {
+      throw new Error('Invalid Telegram lesson campaign assignments on the student record.');
+    }
+    let campaignAssignment = track === 'grammar' &&
+      storedAssignments?.find(item =>
+        item.lessonId === activeLessonId && item.track === track);
+    if (!campaignAssignment && track === 'grammar' && state.telegramLessonCampaign) {
+      campaignAssignment = this.ensureTelegramCampaignAssignment(
+        state,
+        context.lesson,
+        activeLessonId
+      );
+      if (campaignAssignment?.snapshotUnavailable) {
+        await this.bot.sendMessage(
+          chatId,
+          'ما قدرت أراجع التمرين لأن مفتاح الإجابة اتغير بعد إرسال الحملة. ما حأصحح إجابتك بمفتاح مختلف؛ راجع الأستاذ للمساعدة.',
+          messageId
+        );
+        return false;
+      }
+    }
+    const setCampaignTaskStatus = status => {
+      if (!campaignAssignment) return;
+      campaignAssignment.taskStatus = status;
+      const savedSubmission = state.lastTaskSubmission;
+      const attempt = campaignAssignment.attempts?.find(item =>
+        item.submittedAt === savedSubmission?.submittedAt &&
+        item.messageId === (savedSubmission?.messageId ?? null));
+      if (!attempt) return;
+      attempt.status = status;
+    };
+    let lesson = context.lesson;
+    if (campaignAssignment) {
+      if (!campaignAssignment.lessonSnapshot ||
+          getLessonTaskVersion(campaignAssignment.lessonSnapshot) !==
+            campaignAssignment.taskVersion) {
+        campaignAssignment.taskStatus = 'check_failed';
+        this.saveProgress();
+        this.logger.error(
+          `[Telegram] Refusing to grade ${studentKey}; campaign task snapshot for ${activeLessonId} is invalid.`
+        );
+        await this.bot.sendMessage(
+          chatId,
+          'ما قدرت أراجع التمرين بأمان لأن بيانات الحملة غير مكتملة. ما حأصحح إجابتك بمفتاح مختلف؛ راجع الأستاذ للمساعدة.',
+          messageId
+        );
+        return false;
+      }
+      lesson = campaignAssignment.lessonSnapshot;
+    }
     if ((expectedLessonId && activeLessonId !== expectedLessonId) ||
         (expectedTaskVersion && lesson &&
           getLessonTaskVersion(lesson) !== expectedTaskVersion)) {
@@ -3885,17 +4078,44 @@ export class TelegramLessonAgent {
     const previousTaskSubmission = state.lastTaskSubmission;
     const taskVersion = getLessonTaskVersion(lesson);
     if (recordSubmission) {
+      const submittedAt = new Date().toISOString();
       state.lastTaskSubmission = {
         grade: state.grade,
         lessonId: lesson.id,
         track,
         text: submission.slice(0, 4096),
         taskVersion,
+        messageId: Number.isSafeInteger(messageId) ? messageId : null,
         reviewQuestionNumbers: [],
-        submittedAt: new Date().toISOString(),
+        submittedAt,
         checkingStartedAt: new Date().toISOString(),
         checkedAt: null
       };
+      if (campaignAssignment) {
+        campaignAssignment.taskStatus = 'checking';
+        if (campaignAssignment.attempts !== undefined &&
+            !Array.isArray(campaignAssignment.attempts)) {
+          throw new Error(
+            `Invalid task-attempt history for campaign lesson ${lesson.id}.`
+          );
+        }
+        campaignAssignment.attempts ||= [];
+        campaignAssignment.attempts.push({
+          messageId: Number.isSafeInteger(messageId) ? messageId : null,
+          text: submission.slice(0, 4096),
+          submittedAt,
+          checkedAt: null,
+          status: 'checking'
+        });
+        campaignAssignment.attempts = campaignAssignment.attempts.slice(-20);
+      }
+      this.saveProgress();
+    } else if (campaignAssignment) {
+      campaignAssignment.taskStatus = 'checking';
+      const interruptedAttempt = campaignAssignment.attempts?.find(attempt =>
+        Number.isSafeInteger(messageId) && attempt.messageId === messageId &&
+        !attempt.checkedAt);
+      if (interruptedAttempt) interruptedAttempt.status = 'checking';
       this.saveProgress();
     }
     const reviewPrefix = manualReview
@@ -3955,6 +4175,8 @@ export class TelegramLessonAgent {
           });
     } catch (error) {
       this.logger.error(`[Telegram] Could not grade a task for ${studentKey}: ${error.message}`);
+      setCampaignTaskStatus('check_failed');
+      this.saveProgress();
       await this.bot.sendMessage(chatId, `${reviewPrefix}${taskFailureMessage()}`, messageId);
       return false;
     }
@@ -3964,6 +4186,12 @@ export class TelegramLessonAgent {
           delete state.lastTaskSubmission;
         } else {
           state.lastTaskSubmission = previousTaskSubmission;
+        }
+        if (campaignAssignment) {
+          campaignAssignment.attempts = campaignAssignment.attempts.filter(attempt =>
+            attempt.submittedAt !== state.lastTaskSubmission?.submittedAt);
+          campaignAssignment.taskStatus =
+            taskProgress.status === 'awaiting_reattempt' ? 'retry_needed' : 'in_progress';
         }
         this.saveProgress();
       }
@@ -3997,6 +4225,9 @@ export class TelegramLessonAgent {
       }
     }
     if (answeredQuestionNumbers.length === 0) {
+      setCampaignTaskStatus('in_progress');
+      this.markTelegramSubmissionChecked(state, track, lesson, submission);
+      this.saveProgress();
       await this.bot.sendMessage(
         chatId,
         `${reviewPrefix}ما قدرت أحدد الإجابة من رسالتك. أرسل الإجابة بس؛ ما محتاج تعيد باقي الإجابات. ممكن تكتبها بدون رقم لو واضحة، أو أضف كلمة من السؤال لو في أكتر من سؤال باقي.`,
@@ -4099,6 +4330,7 @@ export class TelegramLessonAgent {
       : '';
     if (remainingQuestionNumbers.length > 0 && correctedAfterRetry.size === 0) {
       taskProgress.status = 'awaiting_reattempt';
+      setCampaignTaskStatus('retry_needed');
       this.markTelegramSubmissionChecked(state, track, lesson, submission);
       this.saveProgress();
       const needsCorrection = newlyNeedsRetry;
@@ -4169,6 +4401,10 @@ export class TelegramLessonAgent {
       }
     }
     this.recordLessonCompletion(state, lesson.id);
+    if (campaignAssignment) {
+      campaignAssignment.taskStatus = 'completed';
+      campaignAssignment.completedAt = new Date().toISOString();
+    }
     if (track !== 'grammar') {
       this.recordLessonCompletion(taskProgress, lesson.id);
     }
@@ -4222,7 +4458,9 @@ export class TelegramLessonAgent {
     if (!manualReview) await this.sendLessonCompletionMilestones(chatId, studentKey, state);
     if (await this.advanceTelegramLessonCampaign(state, chatId)) return true;
     if (state.telegramLessonCampaign) {
-      delete state.telegramLessonCampaign;
+      state.telegramLessonCampaign.status = 'completed';
+      state.telegramLessonCampaign.activeLessonId = null;
+      state.telegramLessonCampaign.completedAt = new Date().toISOString();
       this.saveProgress();
     }
     const next = this.lessonManager.getNextSequentialLesson(state.grade, state.currentLessonId);
@@ -4245,7 +4483,20 @@ export class TelegramLessonAgent {
         savedSubmission.grade === state.grade &&
         (savedSubmission.track || track) === track &&
         savedSubmission.text === submission) {
-      savedSubmission.checkedAt = new Date().toISOString();
+      const checkedAt = new Date().toISOString();
+      savedSubmission.checkedAt = checkedAt;
+      if (track === 'grammar') {
+        const assignment = state.telegramLessonCampaign?.assignments?.find(item =>
+          item.lessonId === lesson.id && item.track === track);
+        const attempt = assignment?.attempts?.find(item =>
+          item.messageId === (savedSubmission.messageId ?? null) &&
+          item.submittedAt === savedSubmission.submittedAt &&
+          item.text === submission);
+        if (attempt) {
+          attempt.checkedAt = checkedAt;
+          attempt.status = assignment.taskStatus;
+        }
+      }
     }
   }
 }

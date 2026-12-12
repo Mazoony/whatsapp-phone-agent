@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { writeAgentMediaActivity } from './agent_media_activity.js';
 import { consumeAgentMediaRetryRequests } from './agent_media_retry.js';
@@ -22,6 +23,8 @@ import {
   getDashboardConversation,
   getNextLessonToSkip,
   getDashboardOverview,
+  getDashboardCrossPlatformLearnerSummary,
+  getDashboardWhatsAppAnalytics,
   listDashboardStudentProgress,
   getDashboardStudentActivity,
   getDashboardWeeklyChatActivity,
@@ -51,6 +54,7 @@ const testAuthManager = {
   setCookie: () => {},
   clearCookie: () => {}
 };
+const dashboardRoot = path.dirname(fileURLToPath(import.meta.url));
 
 function createAdminDashboardServer(options = {}) {
   return createAuthenticatedDashboardServer({ ...options, authManager: testAuthManager });
@@ -97,6 +101,164 @@ test('dashboard serves its favicon as an SVG image', async t => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /^image\/svg\+xml/);
   assert.match(await response.text(), /<svg\b/);
+});
+
+test('dashboard streams lesson video previews with byte ranges and media-folder confinement', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-video-preview-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const mediaDirectory = path.join(directory, 'media');
+  const videoPath = path.join(mediaDirectory, 'sample.mp4');
+  const outsidePath = path.join(directory, 'outside.mp4');
+  const videoBytes = Buffer.from('lesson video preview bytes');
+  fs.mkdirSync(mediaDirectory);
+  fs.writeFileSync(videoPath, videoBytes);
+  fs.writeFileSync(outsidePath, videoBytes);
+
+  const server = createAdminDashboardServer({ lessonMediaDirectory: mediaDirectory });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+  const previewUrl = filePath => {
+    const query = new URLSearchParams({
+      path: path.relative(dashboardRoot, filePath)
+    });
+    return `http://127.0.0.1:${server.address().port}/api/admin/curriculum/video-preview?${query}`;
+  };
+
+  const response = await fetch(previewUrl(videoPath));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'video/mp4');
+  assert.equal(response.headers.get('accept-ranges'), 'bytes');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), videoBytes);
+
+  const rangedResponse = await fetch(previewUrl(videoPath), {
+    headers: { Range: 'bytes=7-11' }
+  });
+  assert.equal(rangedResponse.status, 206);
+  assert.equal(rangedResponse.headers.get('content-range'), `bytes 7-11/${videoBytes.length}`);
+  assert.deepEqual(Buffer.from(await rangedResponse.arrayBuffer()), videoBytes.subarray(7, 12));
+
+  const invalidRangeResponse = await fetch(previewUrl(videoPath), {
+    headers: { Range: `bytes=${videoBytes.length}-` }
+  });
+  assert.equal(invalidRangeResponse.status, 416);
+
+  const outsideResponse = await fetch(previewUrl(outsidePath));
+  assert.equal(outsideResponse.status, 404);
+});
+
+test('Telegram command usage separates activity and publishes live progress updates', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-command-usage-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const progressFile = path.join(directory, 'telegram_progress.json');
+  fs.writeFileSync(progressFile, JSON.stringify({
+    'telegram:-1001:10': {
+      telegramChatId: '-1001',
+      telegramUserId: 10,
+      activityTimestamps: [new Date().toISOString()],
+      telegramCommandUsage: { help: 4, grammar: 2 }
+    },
+    'telegram:-1002:10': {
+      telegramChatId: '-1002',
+      telegramUserId: 10,
+      telegramCommandUsage: { help: 1, numbered_lesson: 2 }
+    },
+    'telegram:-1001:11': {
+      telegramChatId: '-1001',
+      telegramUserId: 11,
+      activityTimestamps: [new Date().toISOString()],
+      telegramCommandUsage: { help: 2 }
+    }
+  }));
+  const server = createAdminDashboardServer({
+    telegramProgressFile: progressFile,
+    telegramGroupId: '-1001',
+    telegramMemberCountProvider: async () => 2,
+    telegramGroupMemberHistoryFile: path.join(directory, 'member_history.xlsx'),
+    telegramUserBroadcastFiles: {
+      requests: path.join(directory, 'broadcasts.json'),
+      state: path.join(directory, 'broadcast_state.json')
+    }
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+  const response = await fetch(
+    `http://127.0.0.1:${server.address().port}/api/admin/telegram-stats?timeZone=UTC&days=7`
+  );
+  assert.equal(response.status, 200);
+  const stats = await response.json();
+  assert.equal(stats.commandUsage.totalUses, 11);
+  assert.equal(stats.activeLearnersLast7Days, 2);
+  assert.equal(stats.activeLearnersByDayLast7Days.length, 7);
+  assert.equal(
+    stats.activeLearnersByDayLast7Days.reduce((total, day) => total + day.activeLearners, 0),
+    2
+  );
+  assert.deepEqual(
+    stats.commandUsage.commands
+      .filter(command => command.uses > 0)
+      .map(({ command, uses, students }) => ({ command, uses, students })),
+    [
+      { command: '/help', uses: 7, students: 2 },
+      { command: '/grammar', uses: 2, students: 1 },
+      { command: '/<number>', uses: 2, students: 1 }
+    ]
+  );
+  assert.ok(stats.commandUsage.commands.some(command =>
+    command.command === '/payment' && command.uses === 0));
+
+  const eventsResponse = await fetch(
+    `http://127.0.0.1:${server.address().port}/api/admin/events`
+  );
+  assert.equal(eventsResponse.status, 200);
+  const reader = eventsResponse.body.getReader();
+  const decoder = new TextDecoder();
+  let eventBuffer = '';
+  const readEvent = async () => {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error('Dashboard event stream closed unexpectedly.');
+      eventBuffer += decoder.decode(value, { stream: true });
+      const eventEnd = eventBuffer.indexOf('\n\n');
+      if (eventEnd < 0) continue;
+      const event = eventBuffer.slice(0, eventEnd);
+      eventBuffer = eventBuffer.slice(eventEnd + 2);
+      return event;
+    }
+  };
+  try {
+    assert.match(await readEvent(), /event: connected/);
+    const updatedProgress = JSON.parse(fs.readFileSync(progressFile, 'utf8'));
+    updatedProgress['telegram:-1001:10'].telegramCommandUsage.help += 1;
+    fs.writeFileSync(progressFile, JSON.stringify(updatedProgress));
+
+    let updateTimeout;
+    const dashboardUpdate = await Promise.race([
+      (async () => {
+        while (true) {
+          const event = await readEvent();
+          if (event.includes('event: dashboard-update')) return event;
+        }
+      })(),
+      new Promise((_, reject) => {
+        updateTimeout = setTimeout(
+          () => reject(new Error('Telegram progress change was not published.')),
+          3000
+        );
+      })
+    ]).finally(() => clearTimeout(updateTimeout));
+    assert.match(dashboardUpdate, /telegram_progress\.json/);
+
+    const updatedStatsResponse = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/admin/telegram-stats?timeZone=UTC&days=7`
+    );
+    assert.equal(updatedStatsResponse.status, 200);
+    const updatedStats = await updatedStatsResponse.json();
+    assert.equal(updatedStats.commandUsage.totalUses, 12);
+  } finally {
+    await reader.cancel();
+  }
 });
 
 test('PC dashboard securely proxies authenticated API requests to the phone server', async t => {
@@ -1033,6 +1195,16 @@ test('Telegram overview reports class-specific statistics and deduplicates all-c
   assert.equal(response.status, 200);
   const overview = await response.json();
   assert.equal(overview.telegramStudents, 3);
+  assert.deepEqual(overview.taskGrading, config.geminiApiKeys.length > 0
+    ? {
+        provider: 'Gemini',
+        fallbackProvider: 'Ollama',
+        fallbackModel: config.ollamaModel
+      }
+    : {
+        provider: 'Ollama',
+        model: config.ollamaModel
+      });
   assert.equal(overview.telegramJoinedToday, 2);
   assert.equal(overview.telegramJoinedLast7Days, 3);
   assert.equal(overview.telegramLessonsCompleted, 3);
@@ -1679,6 +1851,181 @@ const sampleData = {
   }
 };
 
+test('WhatsApp analytics deduplicates aliases and measures learner outcomes and reply times', () => {
+  const now = Date.parse('2026-12-10T12:00:00.000Z');
+  const answerKey = ['first', 'second'];
+  const taskMessage = 'Complete the exercise.';
+  const student = {
+    grade: 'grade_3_secondary',
+    currentLessonId: 'lesson_1',
+    currentLessonIndex: 0,
+    lessonHistory: ['lesson_1'],
+    completedLessonIds: ['lesson_1'],
+    status: 'completed',
+    deliveredAt: '2026-12-09T10:00:00.000Z',
+    exerciseScores: {
+      lesson_1: {
+        taskVersion: JSON.stringify([taskMessage, answerKey]),
+        scoringPolicy: 'first_attempt',
+        totalQuestions: 2,
+        correctQuestionNumbers: [1]
+      }
+    }
+  };
+  const data = {
+    ...sampleData,
+    history: {
+      '15551234567@s.whatsapp.net': [
+        { role: 'client', timestamp: '2026-12-10T10:00:00.000Z' },
+        { role: 'agent', timestamp: '2026-12-10T10:00:20.000Z' },
+        { role: 'client', timestamp: '2026-12-10T10:05:00.000Z' }
+      ],
+      'abc@lid': [],
+      '200@s.whatsapp.net': [
+        { role: 'client', timestamp: '2026-11-25T10:00:00.000Z' }
+      ]
+    },
+    contacts: {
+      '15551234567@s.whatsapp.net': { name: 'Learner' },
+      'abc@lid': { phoneJid: '15551234567@s.whatsapp.net', name: 'Learner' },
+      '200@s.whatsapp.net': { name: 'Earlier Learner' }
+    },
+    progress: {
+      '15551234567@s.whatsapp.net': student,
+      'abc@lid': { ...student },
+      '200@s.whatsapp.net': {
+        grade: 'grade_3_secondary',
+        status: 'awaiting_task'
+      }
+    },
+    lessons: {
+      grade_3_secondary: {
+        name: 'Third Secondary',
+        lessons: [{ id: 'lesson_1', taskMessage, answerKey }]
+      }
+    },
+    paymentLabels: {
+      '15551234567': { label: 'paid', source: 'manual' }
+    }
+  };
+
+  const analytics = getDashboardWhatsAppAnalytics(data, now, 'UTC', 7);
+  assert.equal(analytics.summary.students, 2);
+  assert.equal(analytics.summary.activeStudentsLast7Days, 1);
+  assert.equal(analytics.summary.activeStudentsLast30Days, 2);
+  assert.equal(analytics.summary.lessonsPassed, 1);
+  assert.equal(analytics.summary.lessonsReceived, 1);
+  assert.equal(analytics.summary.firstAttemptAccuracyPercent, 50);
+  assert.equal(analytics.summary.medianResponseMs, 20_000);
+  assert.equal(analytics.summary.answeredStudentTurns, 1);
+  assert.equal(analytics.summary.unansweredLatestTurns, 1);
+  assert.equal(analytics.summary.manuallyMarkedPaid, 1);
+  const today = analytics.dailyActivity.at(-1);
+  assert.equal(today.incoming, 2);
+  assert.equal(today.outgoing, 1);
+  assert.equal(today.activeStudents, 1);
+});
+
+test('cross-platform learner totals merge only explicit links', () => {
+  const data = {
+    ...sampleData,
+    contacts: { '15551234567@s.whatsapp.net': { name: 'Same Name' } },
+    progress: {
+      '15551234567@s.whatsapp.net': { grade: 'grade_3_secondary' }
+    },
+    telegramProgress: {
+      'telegram:-100123:44': {
+        name: 'Same Name',
+        grade: 'grade_3_secondary',
+        telegramChatId: '-100123',
+        telegramUserId: 44
+      }
+    }
+  };
+  const whatsappJid = '15551234567@s.whatsapp.net';
+  const telegramJid = 'telegram:-100123:44';
+  const unlinked = getDashboardCrossPlatformLearnerSummary(data);
+  assert.equal(unlinked.counts.uniqueLearners, 2);
+  const linked = getDashboardCrossPlatformLearnerSummary(data, [{
+    whatsappJid,
+    telegramJid
+  }]);
+  assert.equal(linked.counts.uniqueLearners, 1);
+  assert.equal(linked.counts.matchedLearners, 1);
+  assert.equal(linked.counts.linkedPairs, 1);
+});
+
+test('WhatsApp analytics API records snapshots and validates explicit learner links', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-analytics-'));
+  const analyticsStateFile = path.join(directory, 'dashboard_analytics.json');
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const data = {
+    ...sampleData,
+    contacts: { '15551234567@s.whatsapp.net': { name: 'Learner' } },
+    progress: { '15551234567@s.whatsapp.net': { grade: 'grade_3_secondary' } },
+    telegramProgress: {
+      'telegram:-100123:44': {
+        name: 'Learner',
+        grade: 'grade_3_secondary',
+        telegramChatId: '-100123',
+        telegramUserId: 44
+      }
+    }
+  };
+  const server = createAdminDashboardServer({
+    readData: () => data,
+    analyticsStateFile
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const headers = { Origin: origin, 'Content-Type': 'application/json' };
+  const analyticsUrl = `${origin}/api/admin/whatsapp-analytics?timeZone=UTC&days=7`;
+  const initial = await fetch(analyticsUrl);
+  assert.equal(initial.status, 200);
+  assert.equal((await initial.json()).crossPlatform.uniqueLearners, 2);
+
+  const invalidLink = await fetch(`${origin}/api/admin/learner-links`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ whatsappJid: 'not-a-student', telegramJid: 'telegram:-100123:44' })
+  });
+  assert.equal(invalidLink.status, 400);
+
+  const created = await fetch(`${origin}/api/admin/learner-links`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      whatsappJid: '15551234567@s.whatsapp.net',
+      telegramJid: 'telegram:-100123:44'
+    })
+  });
+  assert.equal(created.status, 200);
+  const link = (await created.json()).link;
+  const linkedAnalytics = await fetch(analyticsUrl);
+  assert.equal((await linkedAnalytics.json()).crossPlatform.uniqueLearners, 1);
+
+  const snapshot = await fetch(`${origin}/api/admin/whatsapp-analytics/snapshot`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ timeZone: 'UTC' })
+  });
+  assert.equal(snapshot.status, 200);
+  const savedSnapshot = (await snapshot.json()).snapshot;
+  assert.equal(savedSnapshot.timeZone, 'UTC');
+  assert.equal(savedSnapshot.metrics.uniqueLearnersAcrossPlatforms, 1);
+  const historyResponse = await fetch(analyticsUrl);
+  assert.equal((await historyResponse.json()).snapshots.length, 1);
+
+  const removed = await fetch(`${origin}/api/admin/learner-links/${link.id}`, {
+    method: 'DELETE',
+    headers
+  });
+  assert.equal(removed.status, 200);
+  const unlinkedAnalytics = await fetch(analyticsUrl);
+  assert.equal((await unlinkedAnalytics.json()).crossPlatform.uniqueLearners, 2);
+});
+
 test('student progress identifies a configured next lesson for WhatsApp and Telegram learners', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-skip-lesson-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -1816,6 +2163,148 @@ test('student progress reports cumulative lessons passed out of lessons received
     assert.equal(student.scoreTotalQuestions, 6, student.platform);
     assert.equal(student.exerciseScorePercent, 50, student.platform);
   }
+});
+
+test('student profile lesson checklist separates campaign materials from completed exercises', () => {
+  const lessons = Array.from({ length: 3 }, (_, index) => ({
+    id: `lesson_${index + 1}`,
+    title: `Lesson ${index + 1}`,
+    taskMessage: `Task ${index + 1}`,
+    answerKey: [`Answer ${index + 1}`]
+  }));
+  const spineLessons = [
+    { id: 'spine_1', title: 'SPINE lesson 1' },
+    { id: 'spine_2', title: 'SPINE lesson 2' }
+  ];
+  const literatureLessons = [
+    { id: 'literature_1', title: 'Literature lesson 1' },
+    { id: 'literature_2', title: 'Literature lesson 2' },
+    { id: 'literature_3', title: 'Literature lesson 3' }
+  ];
+  const student = {
+    grade: 'grade_3_secondary',
+    telegramChatId: '-100123',
+    telegramUserId: 44,
+    currentLessonId: 'lesson_1',
+    currentLessonIndex: 0,
+    status: 'awaiting_task',
+    lessonHistory: ['lesson_1', 'lesson_2'],
+    telegramLessonCampaign: {
+      id: 'campaign-profile',
+      assignments: [
+        {
+          lessonId: 'lesson_1',
+          track: 'grammar',
+          deliveryStatus: 'sent',
+          taskStatus: 'in_progress',
+          deliveredAt: '2026-12-10T10:00:00.000Z'
+        },
+        {
+          lessonId: 'lesson_2',
+          track: 'grammar',
+          deliveryStatus: 'sent',
+          taskStatus: 'waiting',
+          deliveredAt: '2026-12-10T10:00:05.000Z'
+        }
+      ],
+      pendingLessonIds: ['lesson_2'],
+      deliveredAtByLessonId: {
+        lesson_1: '2026-12-10T10:00:00.000Z',
+        lesson_2: '2026-12-10T10:00:05.000Z'
+      }
+    },
+    telegramLessonTracks: {
+      spine: {
+        activeLessonId: 'spine_1',
+        status: 'awaiting_reattempt',
+        deliveredAt: '2026-12-10T11:00:00.000Z'
+      },
+      literature: {
+        activeLessonId: 'literature_2',
+        status: 'awaiting_task',
+        completedLessonIds: ['literature_1'],
+        lessonCompletionCounts: { literature_1: 1 },
+        deliveredAt: '2026-12-10T12:00:00.000Z'
+      }
+    }
+  };
+  const data = {
+    ...sampleData,
+    lessons: {
+      grade_3_secondary: {
+        name: 'Third Secondary',
+        lessons,
+        standaloneLessons: spineLessons,
+        collections: { treasure_island: { lessons: literatureLessons } }
+      }
+    },
+    telegramProgress: { 'telegram:-100123:44': student }
+  };
+
+  const firstView = listDashboardStudentProgress(data).students
+    .find(item => item.platform === 'Telegram').lessonProgress;
+  assert.deepEqual(firstView.filter(lesson => lesson.track === 'grammar').map(lesson => lesson.status), [
+    'in_progress',
+    'received',
+    'not_received'
+  ]);
+  assert.equal(firstView.find(lesson => lesson.id === 'lesson_2').deliveredAt,
+    '2026-12-10T10:00:05.000Z');
+  assert.equal(firstView.find(lesson => lesson.id === 'lesson_2').campaignStatus, 'waiting');
+  assert.deepEqual(firstView.filter(lesson => lesson.track === 'spine').map(lesson => lesson.status), [
+    'reattempt',
+    'not_received'
+  ]);
+  assert.equal(firstView.find(lesson => lesson.id === 'spine_1').deliveredAt,
+    '2026-12-10T11:00:00.000Z');
+  assert.deepEqual(firstView.filter(lesson => lesson.track === 'literature').map(lesson => lesson.status), [
+    'completed',
+    'in_progress',
+    'not_received'
+  ]);
+  assert.deepEqual([...new Set(firstView.map(lesson => lesson.trackName))], [
+    'Grammar',
+    'SPINE',
+    'Literature'
+  ]);
+
+  const retryView = listDashboardStudentProgress({
+    ...data,
+    telegramProgress: {
+      'telegram:-100123:44': { ...student, status: 'awaiting_reattempt' }
+    }
+  }).students.find(item => item.platform === 'Telegram').lessonProgress;
+  assert.equal(retryView[0].status, 'reattempt');
+
+  const checkedView = listDashboardStudentProgress({
+    ...data,
+    telegramProgress: {
+      'telegram:-100123:44': {
+        ...student,
+        status: 'awaiting_task',
+        currentLessonId: 'lesson_2',
+        currentLessonIndex: 1,
+        lessonCompletionCounts: { lesson_1: 1 },
+        telegramLessonCampaign: {
+          ...student.telegramLessonCampaign,
+          assignments: student.telegramLessonCampaign.assignments.map(assignment => ({
+            ...assignment,
+            taskStatus: assignment.lessonId === 'lesson_1' ? 'completed' : 'in_progress'
+          })),
+          pendingLessonIds: []
+        }
+      }
+    }
+  }).students.find(item => item.platform === 'Telegram').lessonProgress;
+  assert.deepEqual(checkedView.filter(lesson => lesson.track === 'grammar').map(lesson => lesson.status), [
+    'completed',
+    'in_progress',
+    'not_received'
+  ]);
+  assert.deepEqual(
+    checkedView.filter(lesson => lesson.track === 'grammar').map(lesson => lesson.campaignStatus),
+    ['completed', 'in_progress', null]
+  );
 });
 
 test('student progress excludes scores without first-attempt history', () => {
@@ -6274,6 +6763,149 @@ test('WhatsApp lesson campaigns preview active students, queue fresh plans, and 
     const staleQueueResponse = await request(queueUrl, { previewId: stalePreview.previewId });
     assert.equal(staleQueueResponse.status, 409);
     assert.equal(JSON.parse(fs.readFileSync(requestsFile, 'utf8')).length, 1);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('adding a sequential lesson automatically queues it for recent WhatsApp and Telegram completers', async t => {
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-auto-new-lesson-'));
+  t.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
+  const gradeKey = 'grade_3_secondary';
+  const whatsappCompleter = '249111111111@s.whatsapp.net';
+  const whatsappIncomplete = '249222222222@s.whatsapp.net';
+  const timestamp = Date.now();
+  const firstVideo = path.join(temporaryDirectory, 'lesson-1.mp4');
+  const secondVideo = path.join(temporaryDirectory, 'lesson-2.mp4');
+  fs.writeFileSync(firstVideo, 'video');
+  fs.writeFileSync(secondVideo, 'video');
+  const lessonsFile = path.join(temporaryDirectory, 'lessons.json');
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    [gradeKey]: {
+      name: 'Third Secondary',
+      lessons: [{
+        id: 'lesson_1',
+        title: 'Lesson One',
+        videoFile: firstVideo,
+        taskMessage: 'First task.',
+        answerKey: ['First answer']
+      }]
+    }
+  }));
+  const data = {
+    history: {
+      [whatsappCompleter]: [{ role: 'client', timestamp }],
+      [whatsappIncomplete]: [{ role: 'client', timestamp }]
+    },
+    contacts: {
+      [whatsappCompleter]: { name: 'WhatsApp Completer', isEs: true, savedInAddressBook: true },
+      [whatsappIncomplete]: { name: 'WhatsApp Incomplete', isEs: true, savedInAddressBook: true }
+    },
+    progress: {
+      [whatsappCompleter]: {
+        grade: gradeKey,
+        currentLessonId: 'lesson_1',
+        completedLessonIds: ['lesson_1'],
+        status: 'completed'
+      },
+      [whatsappIncomplete]: {
+        grade: gradeKey,
+        currentLessonId: 'lesson_1',
+        status: 'awaiting_task'
+      }
+    },
+    optedOutJids: []
+  };
+  const telegramProgressFile = path.join(temporaryDirectory, 'telegram_progress.json');
+  const telegramCompleter = 'telegram:-1001:101';
+  const telegramIncomplete = 'telegram:-1001:102';
+  fs.writeFileSync(telegramProgressFile, JSON.stringify({
+    [telegramCompleter]: {
+      telegramChatId: '-1001',
+      telegramUserId: 101,
+      telegramPrivateChatId: '101',
+      grade: gradeKey,
+      currentLessonId: 'lesson_1',
+      completedLessonIds: ['lesson_1'],
+      status: 'completed',
+      lastActivityAt: new Date(timestamp).toISOString()
+    },
+    [telegramIncomplete]: {
+      telegramChatId: '-1001',
+      telegramUserId: 102,
+      telegramPrivateChatId: '102',
+      grade: gradeKey,
+      currentLessonId: 'lesson_1',
+      status: 'awaiting_task',
+      lastActivityAt: new Date(timestamp).toISOString()
+    }
+  }));
+  const whatsappQueueFile = path.join(temporaryDirectory, 'whatsapp-campaigns.json');
+  const telegramQueueFile = path.join(temporaryDirectory, 'telegram-campaigns.json');
+  const server = createAdminDashboardServer({
+    readData: () => data,
+    lessonsFile,
+    lessonMediaDirectory: temporaryDirectory,
+    broadcastFiles: {
+      requests: whatsappQueueFile,
+      state: path.join(temporaryDirectory, 'whatsapp-state.json')
+    },
+    telegramLessonCampaignFiles: {
+      requests: telegramQueueFile,
+      state: path.join(temporaryDirectory, 'telegram-state.json')
+    },
+    telegramProgressFile,
+    telegramGroupId: '-1001',
+    blockedContactsFile: path.join(temporaryDirectory, 'blocked.json'),
+    chatReadStateFile: path.join(temporaryDirectory, 'chat-read-state.json')
+  });
+
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const saveLesson = () => fetch(`${origin}/api/admin/curriculum/lesson`, {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gradeKey,
+        lesson: {
+          id: 'lesson_2',
+          title: 'Lesson Two',
+          videoFile: secondVideo,
+          taskMessage: 'Second task.',
+          answerKey: ['Second answer']
+        }
+      })
+    });
+
+    const response = await saveLesson();
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.isNew, true);
+    assert.deepEqual(result.automaticLessonDelivery, {
+      whatsappRecipients: 1,
+      telegramRecipients: 1,
+      errors: []
+    });
+    const whatsappJobs = JSON.parse(fs.readFileSync(whatsappQueueFile, 'utf8'));
+    assert.deepEqual(whatsappJobs[0].jids, [whatsappCompleter]);
+    assert.deepEqual(
+      whatsappJobs[0].lessonCampaign.recipients[whatsappCompleter].lessonIds,
+      ['lesson_2']
+    );
+    const telegramJobs = JSON.parse(fs.readFileSync(telegramQueueFile, 'utf8'));
+    assert.deepEqual(
+      telegramJobs[0].recipients.map(recipient => recipient.jid),
+      [telegramCompleter]
+    );
+    assert.deepEqual(telegramJobs[0].recipients[0].lessonIds, ['lesson_2']);
+
+    const editResponse = await saveLesson();
+    assert.equal(editResponse.status, 200);
+    assert.equal((await editResponse.json()).isNew, false);
+    assert.equal(JSON.parse(fs.readFileSync(whatsappQueueFile, 'utf8')).length, 1);
+    assert.equal(JSON.parse(fs.readFileSync(telegramQueueFile, 'utf8')).length, 1);
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

@@ -253,7 +253,15 @@ function groupUpdate({
   };
 }
 
-function privateUpdate({ userId = 44, text, messageId = 7, chatId = userId, username } = {}) {
+let nextPrivateMessageId = 100;
+
+function privateUpdate({
+  userId = 44,
+  text,
+  messageId = nextPrivateMessageId++,
+  chatId = userId,
+  username
+} = {}) {
   return {
     message: {
       message_id: messageId,
@@ -868,6 +876,20 @@ test('Telegram /help explains lesson and payment commands in the group', async t
   assert.match(sent[0].text, /Start\.\n\n• .*\/grammar/);
   assert.match(sent[0].text, /تقدر تبدّل المسار في أي وقت/);
   assert.equal(sent[0].replyToMessageId, 18);
+});
+
+test('Telegram records supported student command usage per student', async t => {
+  const { agent } = createFixture(t);
+  await agent.handleUpdate(groupUpdate({ text: '/help', messageId: 18 }));
+  await agent.handleUpdate(privateUpdate({ text: '/help' }));
+  await agent.handleUpdate(privateUpdate({ text: '/goal 3' }));
+  await agent.handleUpdate(privateUpdate({ text: '/goal 5' }));
+  await agent.handleUpdate(privateUpdate({ text: '/unknown' }));
+
+  assert.deepEqual(agent.progress['telegram:-100123:44'].telegramCommandUsage, {
+    help: 2,
+    goal: 2
+  });
 });
 
 test('Telegram /help is available in private chat before registration', async t => {
@@ -1917,6 +1939,44 @@ test('Telegram private /previous and /next navigate lessons and persist lesson h
   assert.deepEqual(persisted['telegram:-100123:44'].lessonHistory, ['lesson_1', 'lesson_2']);
 });
 
+test('Telegram /next returns to Grammar without discarding a pending Literature exercise', async t => {
+  const { agent, directory, lessonManager, sent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const literatureLesson = {
+    id: 'chapter_1',
+    title: 'Chapter One',
+    videoFile: 'chapter_1.mp4',
+    taskMessage: 'Answer the chapter question.',
+    answerKey: ['correct answer']
+  };
+  fs.writeFileSync(path.join(directory, literatureLesson.videoFile), 'literature');
+  lessonManager.lessonsConfig.grade_3_secondary.collections = {
+    treasure_island: { lessons: [literatureLesson] }
+  };
+
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  await agent.handleUpdate(groupUpdate({ text: '/literature' }));
+  assert.equal(
+    agent.progress[studentKey].telegramLessonTracks.literature.status,
+    'awaiting_task'
+  );
+
+  await agent.handleUpdate(privateUpdate({ text: '/next' }));
+
+  const student = agent.progress[studentKey];
+  assert.equal(student.currentLessonId, 'lesson_2');
+  assert.equal(student.activeTelegramTrack, 'grammar');
+  assert.equal(student.telegramLessonTracks.literature.activeLessonId, 'chapter_1');
+  assert.equal(student.telegramLessonTracks.literature.status, 'awaiting_task');
+  assert.equal(sent.at(-2).type, 'video');
+  assert.equal(sent.at(-2).video.toString(), 'lesson_2');
+
+  const videoCount = sent.filter(message => message.type === 'video').length;
+  await agent.handleUpdate(privateUpdate({ text: '/literature' }));
+  assert.equal(sent.filter(message => message.type === 'video').length, videoCount);
+  assert.match(sent.at(-1).text, /منتظر إجابتك/);
+});
+
 test('Telegram lesson navigation restores previously saved task answers', async t => {
   const { agent, sent } = createFixture(t);
   const lesson = agent.lessonManager.lessonsConfig.grade_3_secondary.lessons[0];
@@ -2103,6 +2163,14 @@ test('Telegram lesson campaigns send materials together but grade exercises in o
   assert.equal(agent.progress[studentKey].status, 'awaiting_task');
   assert.deepEqual(agent.progress[studentKey].telegramLessonCampaign.pendingLessonIds, []);
   assert.equal(
+    agent.progress[studentKey].telegramLessonCampaign.assignments[0].taskStatus,
+    'completed'
+  );
+  assert.equal(
+    agent.progress[studentKey].telegramLessonCampaign.assignments[1].taskStatus,
+    'in_progress'
+  );
+  assert.equal(
     sent.filter(message => message.chatId === '44' && message.type === 'video').length,
     2
   );
@@ -2110,7 +2178,109 @@ test('Telegram lesson campaigns send materials together but grade exercises in o
 
   await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
   assert.equal(agent.progress[studentKey].status, 'completed');
-  assert.equal(agent.progress[studentKey].telegramLessonCampaign, undefined);
+  assert.equal(agent.progress[studentKey].telegramLessonCampaign.status, 'completed');
+  assert.deepEqual(
+    agent.progress[studentKey].telegramLessonCampaign.assignments.map(item => item.taskStatus),
+    ['completed', 'completed']
+  );
+  assert.equal(
+    agent.progress[studentKey].telegramLessonCampaign.assignments
+      .every(item => item.attempts.length === 1 && item.attempts[0].checkedAt),
+    true
+  );
+});
+
+test('Telegram campaigns grade retries against the assigned task snapshot and ignore duplicate submissions', async t => {
+  const evaluatedTasks = [];
+  const { agent, lessonManager, sent } = createFixture(t, {
+    evaluateTask: async lesson => {
+      evaluatedTasks.push({
+        taskMessage: lesson.taskMessage,
+        answerKey: lesson.answerKey
+      });
+      return {
+        isTaskSubmission: true,
+        allCorrect: true,
+        answeredQuestionNumbers: [1],
+        correctQuestionNumbers: [1],
+        incorrectAnswers: []
+      };
+    }
+  });
+  const studentKey = 'telegram:-100123:44';
+  await agent.deliverTelegramLessonCampaign(studentKey, {
+    gradeKey: 'grade_3_secondary',
+    privateChatId: '44',
+    lessonIds: ['lesson_1', 'lesson_2'],
+    expectedCurrentLessonId: null,
+    expectedProgressStatus: 'awaiting_content',
+    expectedActiveTelegramTrack: null
+  }, 'campaign-snapshot');
+  const duplicateAnswer = privateUpdate({ text: 'answer for original task', messageId: 990 });
+  lessonManager.lessonsConfig.grade_3_secondary.lessons[0].taskMessage = 'Edited after campaign send.';
+  lessonManager.lessonsConfig.grade_3_secondary.lessons[0].answerKey = ['edited answer'];
+  lessonManager.lessonsConfig.grade_3_secondary.lessons[1].taskMessage = 'Second task edited after send.';
+  lessonManager.lessonsConfig.grade_3_secondary.lessons[1].answerKey = ['second edited answer'];
+
+  await agent.handleUpdate(duplicateAnswer);
+  assert.deepEqual(evaluatedTasks, [{
+    taskMessage: 'Answer question 1.',
+    answerKey: ['answer 1']
+  }]);
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_2');
+  assert.equal(
+    agent.progress[studentKey].telegramLessonCampaign.assignments[0].taskStatus,
+    'completed'
+  );
+
+  await agent.handleUpdate(duplicateAnswer);
+  assert.deepEqual(evaluatedTasks, [{
+    taskMessage: 'Answer question 1.',
+    answerKey: ['answer 1']
+  }]);
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_2');
+  assert.equal(agent.progress[studentKey].status, 'awaiting_task');
+  assert.equal(sent.filter(message =>
+    message.chatId === '44' && message.text?.includes('أرسل إجابتك لآخر تمرين')).length, 0);
+
+  await agent.handleUpdate(privateUpdate({ text: 'answer for second original task', messageId: 991 }));
+  assert.deepEqual(evaluatedTasks, [
+    { taskMessage: 'Answer question 1.', answerKey: ['answer 1'] },
+    { taskMessage: 'Answer question 2.', answerKey: ['answer 2'] }
+  ]);
+  assert.deepEqual(
+    agent.progress[studentKey].telegramLessonCampaign.assignments.map(item => item.taskStatus),
+    ['completed', 'completed']
+  );
+});
+
+test('Telegram campaign keeps a failed task active until the student retries it correctly', async t => {
+  const { agent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  await agent.deliverTelegramLessonCampaign(studentKey, {
+    gradeKey: 'grade_3_secondary',
+    privateChatId: '44',
+    lessonIds: ['lesson_1'],
+    expectedCurrentLessonId: null,
+    expectedProgressStatus: 'awaiting_content',
+    expectedActiveTelegramTrack: null
+  }, 'campaign-retry');
+
+  await agent.handleUpdate(privateUpdate({ text: 'wrong answer' }));
+  const assignment = agent.progress[studentKey].telegramLessonCampaign.assignments[0];
+  assert.equal(assignment.taskStatus, 'retry_needed');
+  assert.equal(assignment.attempts[0].status, 'retry_needed');
+  assert.ok(assignment.attempts[0].checkedAt);
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_1');
+  assert.equal(agent.progress[studentKey].status, 'awaiting_reattempt');
+
+  await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
+  assert.equal(assignment.taskStatus, 'completed');
+  assert.deepEqual(assignment.attempts.map(attempt => attempt.status), [
+    'retry_needed',
+    'completed'
+  ]);
+  assert.equal(agent.progress[studentKey].telegramLessonCampaign.status, 'completed');
 });
 
 test('Telegram lesson campaign queue records delivery progress and honors cancellation', async t => {

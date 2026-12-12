@@ -388,11 +388,14 @@
     .auth-form .primary-button { min-height: 42px; margin-top: 4px; }
     .auth-error { min-height: 18px; margin: 0; color: var(--red); font-size: 11px; }
     .auth-help { margin-top: 15px; color: var(--muted); font-size: 10px; }
+    .auth-file-help a { color: var(--green); font-weight: 750; }
     .layout { --sidebar-width: 244px; min-height: 100vh; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); transition: grid-template-columns .22s ease; }
     aside#dashboard-sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); overflow-y: auto; background: var(--sidebar-bg); color: var(--sidebar-fg); padding: 26px 18px; display: flex; flex-direction: column; gap: 0; transition: width .22s ease, padding .22s ease; }
     .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; padding: 0 8px; }
     .brand-icon { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; border: 1px solid var(--sidebar-logo-bg); border-radius: 12px; background: transparent; color: var(--sidebar-logo-bg); }
     .brand-logo-svg { display: block; width: 24px; height: 24px; flex: 0 0 24px; fill: currentColor; stroke: none; }
+    .brand-logo-svg[hidden] { display: none; }
+    .brand-logo-svg.brand-whatsapp-logo-svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .sidebar-svg { display: block; width: 20px; height: 20px; flex: 0 0 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .brand strong { display: block; font-size: 16px; letter-spacing: -.3px; }
     .brand small { color: var(--sidebar-muted); font-size: 11px; }
@@ -408,6 +411,20 @@
     .whatsapp-overview-card .metric-value { display: block; }
     .whatsapp-overview-card small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
     .whatsapp-overview-columns { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 16px; }
+    .whatsapp-analytics-history { margin-top: 16px; }
+    .whatsapp-analytics-freshness { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
+    .whatsapp-learner-link-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 10px; margin: 14px 0; }
+    .whatsapp-learner-link-form label { display: grid; min-width: 0; gap: 5px; color: var(--muted); font-size: 11px; }
+    .whatsapp-learner-link-form select { min-width: 0; min-height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; color: var(--ink); background: var(--paper); font: inherit; font-size: 12px; }
+    .whatsapp-learner-link-form button, .whatsapp-learner-link-remove { min-height: 36px; border: 1px solid var(--green); border-radius: 8px; padding: 7px 11px; color: #fff; background: var(--green); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .whatsapp-learner-links { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .whatsapp-learner-link { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); font-size: 11px; }
+    .whatsapp-learner-link.is-stale { border-color: var(--amber); }
+    .whatsapp-learner-link-names { min-width: 0; overflow-wrap: anywhere; }
+    .whatsapp-learner-link-remove { flex: 0 0 auto; min-height: 30px; border-color: var(--line); color: var(--ink); background: var(--surface); }
+    .whatsapp-learner-link-status { min-height: 16px; margin: 7px 0 0; color: var(--muted); font-size: 11px; }
+    body.viewer-mode #whatsapp-learner-link-form,
+    body.viewer-mode .whatsapp-learner-link-remove { display: none !important; }
     .whatsapp-activity-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; align-items: end; min-height: 190px; padding: 18px 4px 0; }
     .whatsapp-activity-day { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; align-items: end; min-width: 0; text-align: center; }
     .whatsapp-activity-day strong { color: var(--ink); font-size: 11px; }
@@ -425,7 +442,7 @@
     .whatsapp-student-phone { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; direction: ltr; text-align: left; }
     .whatsapp-roster-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 14px; }
     .whatsapp-roster-pagination span { color: var(--muted); font-size: 11px; }
-    @media (max-width: 900px) { .whatsapp-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .whatsapp-overview-columns { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .whatsapp-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .whatsapp-overview-columns { grid-template-columns: 1fr; } .whatsapp-learner-link-form { grid-template-columns: 1fr; } }
     @media (max-width: 520px) { .whatsapp-overview-grid { gap: 8px; } .whatsapp-activity-chart { gap: 4px; } }
     .nav-label { margin-bottom: 10px; padding: 0 10px; color: var(--sidebar-muted); font-size: 10px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; }
     .sidebar-nav { display: grid; justify-items: stretch; gap: 8px; }
@@ -550,7 +567,11 @@
     .section-update-item time { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); font-size: 10px; white-space: nowrap; }
     .section-update-more { margin: 10px 0 0; color: var(--muted); font-size: 10px; }
     .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
-    .telegram-overview-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 1200px; }
+    .telegram-overview-metrics {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-areas: "primary primary connection gender" "primary primary lessons active";
+      max-width: 1200px;
+    }
     .gender-overview-unidentified { display: flex; align-items: baseline; gap: 6px; margin-top: 9px; color: var(--muted); font-size: 12px; }
     .gender-overview-unidentified strong { color: var(--ink); font-size: 20px; font-weight: 760; }
     .gender-overview-bar { display: flex; overflow: hidden; height: 9px; margin-top: 8px; border-radius: 999px; background: var(--line); }
@@ -563,16 +584,30 @@
     .gender-overview-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--gender-female); }
     .gender-overview-legend span:nth-child(2) i { background: var(--gender-male); }
     .gender-overview-legend span:nth-child(3) i { background: var(--gender-unknown); }
-    .gender-overview-legend strong { color: var(--ink); font-weight: 700; }
-    .gender-overview-legend small { color: var(--muted); font-size: 11px; }
+    .gender-overview-legend strong { color: var(--muted); font-size: 10px; font-weight: 600; }
+    .gender-overview-legend small { color: var(--green); font-size: 17px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    .gender-overview-action { color: var(--green); font-weight: 700; }
     .metric { background: var(--paper); border: 1px solid var(--line); border-radius: 13px; padding: 16px 17px; box-shadow: var(--shadow); }
     .metric-button { width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .telegram-overview-primary { grid-area: primary; display: grid; align-content: center; gap: 12px; padding: 24px; border-color: var(--green); background: var(--green-soft); box-shadow: inset 4px 0 var(--green), var(--shadow); }
+    .telegram-overview-primary .metric-value { margin-top: 0; color: var(--green); font-size: clamp(36px, 4vw, 56px); line-height: 1; }
+    .telegram-overview-primary .metric-foot { font-size: 13px; }
+    .telegram-overview-primary .metric-icon { width: 52px; height: 52px; border-radius: 16px; }
+    .telegram-overview-primary .metric-icon svg { width: 30px; height: 30px; }
+    .telegram-overview-connection { grid-area: connection; }
+    .telegram-overview-gender { grid-area: gender; }
+    .telegram-overview-lessons { grid-area: lessons; }
+    .telegram-overview-active { grid-area: active; }
+    .telegram-overview-active .metric-value { margin-top: 8px; font-size: clamp(24px, 2vw, 32px); }
+    .telegram-overview-sparkline { display: block; width: 100%; height: 28px; margin-top: 5px; overflow: visible; }
+    .telegram-overview-sparkline polyline { fill: none; stroke: var(--green); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
     .metric-button:hover { border-color: #a9cdb6; box-shadow: 0 12px 30px rgba(30, 90, 60, .12); }
     .metric-button:focus-visible { outline: 3px solid #137b5a55; outline-offset: 2px; }
     .metric-button .metric-value, .metric-button .metric-foot { display: block; }
     .metric-button .metric-top { width: 100%; }
     .metric-top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; font-weight: 650; }
     .metric-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--green-soft); color: var(--green); font-size: 14px; }
+    .metric-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .metric-value { font-size: 26px; font-weight: 760; margin-top: 12px; letter-spacing: -.8px; }
     .metric-foot { color: var(--muted); font-size: 12px; margin-top: 1px; }
     .telegram-connection-value { display: flex; align-items: center; gap: 8px; min-height: 39px; margin-top: 12px; font-size: 20px; font-weight: 600; }
@@ -689,9 +724,11 @@
     .panel-head h3 { margin: 0; font-size: 13px; }
     .panel-head span { color: var(--muted); font-size: 11px; }
     .workbook-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; margin-bottom: 14px; }
+    .telegram-overview-metrics + .workbook-panel { margin-top: 14px; }
     .workbook-panel h3 { margin: 0; font-size: 13px; }
     .workbook-panel p { margin: 5px 0; color: var(--muted); font-size: 12px; }
     .workbook-panel small { color: var(--muted); font-size: 12px; }
+    .task-grading-provider { color: var(--ink) !important; font-weight: 700; }
     .workbook-download { display: inline-flex; flex-shrink: 0; text-decoration: none; }
     .workbook-download[aria-disabled="true"] { pointer-events: none; opacity: .55; }
     .bar-list { padding: 11px 17px 15px; display: grid; gap: 12px; }
@@ -860,6 +897,26 @@
     .telegram-stat-primary .telegram-stat-value { color: var(--green); font-size: clamp(32px, 3vw, 46px); line-height: 1; }
     .telegram-stat-label { display: block; }
     .telegram-stat-value { display: block; margin-top: 0; letter-spacing: -.4px; }
+    .telegram-command-usage { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+    .telegram-command-usage-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .telegram-command-usage-heading h3 { margin: 0 0 5px; font-size: 16px; }
+    .telegram-command-usage-heading p, .telegram-command-usage-note { margin: 0; color: var(--muted); font-size: 12px; }
+    .telegram-command-usage-total { flex: 0 0 auto; color: var(--green); font-size: 14px; font-weight: 750; }
+    .telegram-command-usage-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+    .telegram-command-usage-group { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; }
+    .telegram-command-usage-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    .telegram-command-usage-group-heading h4 { margin: 0; font-size: 12px; }
+    .telegram-command-usage-group-heading span { color: var(--muted); font-size: 11px; }
+    .telegram-command-table-wrap { max-height: 420px; overflow: auto; }
+    .telegram-command-table { width: 100%; border-collapse: collapse; }
+    .telegram-command-table th, .telegram-command-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+    .telegram-command-table th { position: sticky; top: 0; z-index: 1; background: var(--paper); color: var(--muted); font-size: 11px; }
+    .telegram-command-table td { font-size: 12px; }
+    .telegram-command-table td:first-child { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; }
+    .telegram-command-table td:nth-last-child(-n+2), .telegram-command-table th:nth-last-child(-n+2) { width: 110px; text-align: right; }
+    .telegram-command-table tr:last-child td { border-bottom: 0; }
+    .telegram-command-usage-note { margin-top: 9px; }
+    @media (max-width: 700px) { .telegram-command-usage-groups { grid-template-columns: 1fr; } }
     .telegram-stat-foot { margin-top: 0; }
     .telegram-online-state { display: flex; align-items: center; gap: 7px; margin-top: 7px; color: var(--muted); font-size: 14px; font-weight: 650; }
     .telegram-online-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: var(--muted); }
@@ -874,6 +931,7 @@
     .telegram-online-actions button:disabled { opacity: .6; cursor: wait; }
     .telegram-online-feedback { color: var(--muted); font-size: 12px; }
     .telegram-stats-chart { position: relative; margin-top: 10px; padding: 9px 8px 4px; border: 1px solid var(--line-chart-border); border-radius: 12px; background: var(--line-chart-surface); color: var(--line-chart-text); }
+    :root:not([data-theme="dark"]) #telegram-enrollment-heatmap { border-color: var(--line); background: var(--paper); color: var(--ink); }
     .telegram-chart-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
     .telegram-chart-view-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .telegram-chart-view-controls button { min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--muted); font: inherit; font-size: 12px; font-weight: 650; }
@@ -1528,31 +1586,67 @@
       .student-chat-avatar { flex-basis: 38px; width: 38px; height: 38px; }
       .student-chat-message { max-width: 90%; }
     }
-    .student-profile-dialog { width: min(760px, calc(100% - 32px)); max-width: none; max-height: min(88vh, 860px); overflow: hidden; padding: 0; border: 1px solid var(--line); border-radius: 16px; background: white; color: var(--ink); box-shadow: 0 24px 70px rgba(10, 35, 25, .28); }
+    .student-profile-dialog { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; overflow: hidden; padding: 0; border: 0; border-radius: 0; background: var(--canvas); color: var(--ink); box-shadow: none; }
+    .student-profile-dialog[open] { display: flex; flex-direction: column; }
     .student-profile-dialog::backdrop { background: rgba(18, 38, 30, .58); backdrop-filter: blur(4px); }
-    .student-profile-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; padding: 20px 24px; border-bottom: 1px solid var(--line); background: #fafcfb; }
-    .student-profile-header h2 { margin: 0 0 4px; font-size: 19px; }
-    .student-profile-header p { margin: 0; color: var(--muted); font-size: 11px; }
-    .student-profile-close { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: white; color: var(--ink); font: inherit; font-size: 11px; font-weight: 700; }
-    .student-profile-body { display: grid; gap: 16px; max-height: calc(min(88vh, 860px) - 74px); overflow-y: auto; padding: 20px 24px 24px; }
-    .student-profile-section { min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 11px; background: #fbfdfb; }
-    .student-profile-section h3 { margin: 0 0 12px; font-size: 12px; }
-    .student-profile-activity-status { margin: 0; color: var(--muted); font-size: 10px; }
-    .student-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-    .student-profile-field { min-width: 0; }
-    .student-profile-field small { display: block; margin-bottom: 3px; color: var(--muted); font-size: 9px; }
-    .student-profile-field strong { display: block; overflow-wrap: anywhere; font-size: 11px; }
-    .student-profile-actions { display: grid; gap: 10px; }
-    .student-profile-action { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-    .student-profile-action label { display: grid; flex: 1 1 220px; gap: 5px; color: var(--muted); font-size: 10px; font-weight: 650; }
-    .student-profile-action select { width: 100%; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: white; color: var(--ink); font: inherit; font-size: 11px; }
-    .student-profile-action button { min-height: 36px; border: 1px solid #c8dcd0; border-radius: 8px; padding: 7px 11px; background: white; color: var(--green); font: inherit; font-size: 10px; font-weight: 700; }
+    .student-profile-header { display: flex; flex: 0 0 auto; justify-content: space-between; align-items: center; gap: 18px; padding: 20px clamp(20px, 3vw, 44px); border-bottom: 1px solid var(--line); background: var(--paper); }
+    .student-profile-header h2 { margin: 0 0 5px; font-size: 23px; }
+    .student-profile-header p { margin: 0; color: var(--muted); font-size: 13px; }
+    .student-profile-close { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; background: white; color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; }
+    .student-profile-body { display: grid; flex: 1 1 auto; width: min(100%, 1480px); margin: 0 auto; grid-template-columns: repeat(12, minmax(0, 1fr)); align-content: start; gap: 16px; min-height: 0; overflow-y: auto; padding: 24px clamp(20px, 3vw, 44px) 36px; }
+    .student-profile-section { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
+    .student-profile-section h3 { margin: 0 0 14px; font-size: 15px; }
+    .student-profile-section[aria-labelledby="student-profile-progress-title"] { grid-column: 1 / -1; }
+    .student-profile-section[aria-labelledby="student-profile-activity-title"] { grid-column: 1 / -1; }
+    .student-profile-section[aria-labelledby="student-profile-lessons-title"],
+    .student-profile-section[aria-labelledby="student-profile-actions-title"] { grid-column: span 6; }
+    .student-profile-section[aria-labelledby="student-profile-addressing-title"] { grid-column: 1 / -1; }
+    .student-profile-activity-status { margin: 0; color: var(--muted); font-size: 12px; }
+    .student-profile-activity-caption { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+    .student-profile-section[aria-labelledby="student-profile-activity-title"] .student-insight-chart { min-height: 0; margin-top: 14px; border-radius: 10px; background: var(--canvas); }
+    .student-profile-section[aria-labelledby="student-profile-activity-title"] .student-insight-day { height: 104px; }
+    .student-profile-section[aria-labelledby="student-profile-activity-title"] .student-insight-stack { height: 72px; max-width: 18px; }
+    .student-profile-section[aria-labelledby="student-profile-activity-title"] .student-insight-legend { gap: 14px; margin: 12px 4px 2px; }
+    .student-profile-section[aria-labelledby="student-profile-activity-title"] .student-insight-legend > span { font-size: 11px; }
+    .student-profile-activity-empty { display: grid; min-height: 104px; margin-top: 14px; place-items: center; border-radius: 10px; background: var(--canvas); color: var(--muted); font-size: 13px; text-align: center; }
+    .student-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .student-profile-field { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); }
+    .student-profile-field small { display: block; margin-bottom: 5px; color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+    .student-profile-field strong { display: block; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+    .student-profile-lesson-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .student-profile-lesson-track + .student-profile-lesson-track { margin-top: 18px; }
+    .student-profile-lesson-track h4 { margin: 0 0 9px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+    .student-profile-lesson { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+    .student-profile-lesson strong { font-size: 13px; }
+    .student-profile-lesson small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .student-profile-lesson-status { flex: 0 0 auto; color: var(--muted); font-size: 11px; text-align: right; }
+    .student-profile-lesson-status[data-status="completed"] { color: var(--green); }
+    .student-profile-lesson-summary { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+    .student-profile-lesson-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+    .student-profile-lesson-actions button { min-height: 34px; border: 1px solid #c8dcd0; border-radius: 7px; padding: 6px 10px; background: var(--paper); color: var(--green); font: inherit; font-size: 12px; font-weight: 700; }
+    .student-profile-lesson-actions button:disabled { cursor: not-allowed; opacity: .55; }
+    .student-profile-lesson-unavailable { color: var(--muted); font-size: 11px; }
+    .student-profile-actions { display: grid; gap: 14px; }
+    .student-profile-action { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+    .student-profile-action label { display: grid; flex: 1 1 240px; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 650; }
+    .student-profile-action select { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: white; color: var(--ink); font: inherit; font-size: 13px; }
+    .student-profile-action button { min-height: 40px; border: 1px solid #c8dcd0; border-radius: 8px; padding: 8px 13px; background: white; color: var(--green); font: inherit; font-size: 12px; font-weight: 700; }
     .student-profile-action button:disabled { cursor: not-allowed; opacity: .55; }
-    .student-profile-note { margin: 0; color: var(--muted); font-size: 10px; }
+    .student-profile-note { margin: 0; color: var(--muted); font-size: 12px; }
+    @media (max-width: 1050px) {
+      .student-profile-section[aria-labelledby="student-profile-activity-title"],
+      .student-profile-section[aria-labelledby="student-profile-lessons-title"],
+      .student-profile-section[aria-labelledby="student-profile-addressing-title"],
+      .student-profile-section[aria-labelledby="student-profile-actions-title"] { grid-column: 1 / -1; }
+    }
     @media (max-width: 520px) {
-      .student-profile-dialog { width: calc(100% - 16px); max-height: 94vh; }
-      .student-profile-body { max-height: calc(94vh - 74px); padding: 14px; }
-      .student-profile-header { padding: 16px; }
+      .student-profile-header { padding: 14px 16px; }
+      .student-profile-header h2 { font-size: 20px; }
+      .student-profile-body { gap: 12px; padding: 14px 12px 24px; }
+      .student-profile-section { padding: 15px; }
+      .student-profile-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+      .student-profile-lesson { flex-direction: column; }
+      .student-profile-lesson-actions { width: 100%; flex-wrap: wrap; justify-content: space-between; }
     }
     @media (max-width: 850px) { .progress-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 480px) { .progress-filters { grid-template-columns: 1fr; } }
@@ -1599,7 +1693,7 @@
     .chat-composer textarea:focus { outline: 0; border-color: #7db59a; box-shadow: 0 0 0 3px #137b5a15; }
     .chat-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
     .chat-message-status { color: var(--muted); font-size: 10px; }
-    .empty { color: #87948d; padding: 32px 18px; text-align: center; font-size: 12px; }
+    .empty { color: var(--muted); padding: 32px 18px; text-align: center; font-size: 12px; }
     .table-wrap { overflow-x: auto; }
     table { border-collapse: collapse; width: 100%; min-width: 620px; }
     th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eff2f0; font-size: 11px; }
@@ -1885,7 +1979,7 @@
     .preview-video-placeholder span { font-size: 32px; }
     .preview-caption-text { padding: 6px 8px 4px; font-size: 11px; color: #22352b; }
 
-    @media (max-width: 950px) { .metrics { grid-template-columns: repeat(2, 1fr); } .columns { grid-template-columns: 1fr; } .agent-runtime-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 950px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .telegram-overview-metrics { grid-template-areas: "primary primary" "connection gender" "lessons active"; } .columns { grid-template-columns: 1fr; } .agent-runtime-grid { grid-template-columns: 1fr; } }
 
     @media (max-width: 700px) {
       .layout, body.sidebar-collapsed .layout { --sidebar-width: 1fr; grid-template-columns: 1fr; padding-top: 60px; }
@@ -1901,8 +1995,13 @@
       .nav-update-badge { margin-inline-start: 5px; }
       main { grid-column: 1; padding: 19px 13px 34px; }
       .topbar { margin-bottom: 18px; } .local-tag { font-size: 0; padding: 9px; } .local-dot { width: 8px; height: 8px; }
+      .section-heading { align-items: flex-start; gap: 10px; }
+      .section-heading > div { min-width: 0; }
+      .section-heading > button { flex: 0 0 auto; }
+      .workbook-panel { align-items: flex-start; flex-wrap: wrap; }
+      .panel-head { align-items: flex-start; flex-wrap: wrap; }
       .chat-layout { grid-template-columns: 1fr; }
-      .telegram-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .telegram-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "primary primary" "connection gender" "lessons active"; }
       .chat-list { border-right: 0; border-bottom: 1px solid var(--line); max-height: 255px; }
       .conversation { min-height: 390px; }
       .gender-statistics { gap: 8px; }
@@ -2655,7 +2754,7 @@
     :root[data-theme="dark"] .header-icon-status { width: 32px; height: 32px; flex-basis: 32px; }
     :root[data-theme="dark"] .header-palette-select { height: 32px; }
     :root[data-theme="dark"] .dashboard-status { background: #252831; }
-    :root[data-theme="dark"] .telegram-overview-metrics .metric,
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:not(.telegram-overview-primary),
     :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card {
     border: 0;
     border-right: 1px solid var(--line);
@@ -2663,10 +2762,10 @@
     background: transparent;
     box-shadow: none;
     }
-    :root[data-theme="dark"] .telegram-overview-metrics .metric:last-child,
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:not(.telegram-overview-primary):last-child,
     :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card:last-child { border-right: 0; }
-    :root[data-theme="dark"] .telegram-overview-metrics .metric { padding: 10px 16px; }
-    :root[data-theme="dark"] .telegram-overview-metrics .metric-value,
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:not(.telegram-overview-primary) { padding: 10px 16px; }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:not(.telegram-overview-primary) .metric-value,
     :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card .metric-value { font-size: 25px; }
     :root[data-theme="dark"] .panel,
     :root[data-theme="dark"] .metric {
@@ -2674,8 +2773,10 @@
     border-radius: 11px;
     box-shadow: 0 5px 18px rgba(0, 0, 0, .12);
     }
-    :root[data-theme="dark"] .telegram-overview-metrics .metric,
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:not(.telegram-overview-primary),
     :root[data-theme="dark"] #section-whatsapp .whatsapp-overview-card { box-shadow: none; }
+    :root[data-theme="dark"] .telegram-overview-metrics .telegram-overview-primary { border-color: var(--green); background: var(--green-soft); box-shadow: inset 4px 0 var(--green), 0 5px 18px rgba(0, 0, 0, .12); }
+    :root[data-theme="dark"] .telegram-overview-metrics .telegram-overview-primary .metric-value { color: var(--green); font-size: clamp(36px, 4vw, 56px); }
     :root[data-theme="dark"] .panel-head,
     :root[data-theme="dark"] th { background: #252831; }
     :root[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
@@ -2738,7 +2839,19 @@
     :root[data-theme="dark"] main { padding: 112px 10px 28px; }
     :root[data-theme="dark"] .topbar { flex-direction: column; gap: 10px; }
     :root[data-theme="dark"] .topbar > .top-actions { width: 100%; justify-content: flex-start; }
-    :root[data-theme="dark"] .telegram-overview-metrics .metric { padding: 9px 8px; }
+    :root[data-theme="dark"] .telegram-overview-metrics .metric:not(.telegram-overview-primary) { padding: 9px 8px; }
+    }
+    :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
     }
   </style>
 </head>
@@ -2769,6 +2882,10 @@
         <button class="primary-button" id="auth-submit" type="submit">Unlock dashboard</button>
       </form>
       <p class="auth-help" id="auth-help">Your session expires after 12 hours or when the dashboard restarts.</p>
+      <p class="auth-help auth-file-help" id="auth-file-help" hidden>
+        Start the dashboard with <code>npm run admin</code>, then open
+        <a href="http://127.0.0.1:3001/">http://127.0.0.1:3001/</a>.
+      </p>
     </div>
   </section>
   <div class="layout">
@@ -2776,6 +2893,7 @@
       <div class="brand">
         <div class="brand-icon" aria-hidden="true">
           <svg class="brand-logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M21.944 4.507a1.5 1.5 0 0 0-1.608-.243L2.88 11.44a1.5 1.5 0 0 0 .113 2.823l4.236 1.384 1.855 5.476a1.5 1.5 0 0 0 2.536.578l2.537-2.665 4.544 3.31a1.5 1.5 0 0 0 2.368-.934l2.634-15.48a1.5 1.5 0 0 0-.301-1.415zM9.49 15.16l9.315-8.187-7.434 9.756-.378 3.105-1.503-4.674z"/></svg>
+          <svg class="brand-logo-svg brand-whatsapp-logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" focusable="false" hidden><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20l1.2-4.7A8.5 8.5 0 1 1 20.5 11.5Z"></path><path d="M8.3 7.8c.3-.3.8-.4 1.1-.1l1.5 1.8c.3.3.2.7 0 1l-.8 1c.7 1.4 1.8 2.5 3.2 3.2l1-.8c.3-.2.7-.2 1 0l1.8 1.5c.3.3.2.8-.1 1.1l-.6.6c-.5.5-1.2.6-1.9.4a12.8 12.8 0 0 1-7.2-7.2c-.2-.7-.1-1.4.4-1.9l.6-.6Z"></path></svg>
         </div>
         <div class="brand-copy"><strong>eShool Learning</strong><small>Messaging dashboard</small></div>
       </div>
@@ -2866,12 +2984,12 @@
 
       <section class="section active" id="section-overview">
         <div class="metrics telegram-overview-metrics">
-          <button class="metric metric-button" data-go="progress" aria-label="Total Telegram group members; open learner progress">
-            <span class="metric-top"><span>Total group members</span><span class="metric-icon">✈</span></span>
+          <button class="metric metric-button telegram-overview-primary" data-go="progress" aria-label="Total Telegram group members; open learner progress">
+            <span class="metric-top"><span>Total group members</span><span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="9" cy="8" r="3"></circle><path d="M3.5 19v-1a5.5 5.5 0 0 1 11 0v1"></path><path d="M16 5.3a3 3 0 0 1 0 5.8M17 13a5 5 0 0 1 3.5 4.8V19"></path></svg></span></span>
             <span class="metric-value" id="metric-telegram-group-members">—</span>
             <span class="metric-foot" id="metric-telegram-joins">Joined today — · last 7 days —</span>
           </button>
-          <article class="metric" aria-label="Telegram bot connection status">
+          <article class="metric telegram-overview-connection" aria-label="Telegram bot connection status">
             <div class="metric-top"><span>Telegram bot</span></div>
             <div class="telegram-connection-value"><i class="telegram-connection-dot" id="telegram-agent-status-dot" aria-hidden="true"></i><span id="telegram-agent-status-value">Checking…</span></div>
             <div class="telegram-connection-detail">
@@ -2879,7 +2997,7 @@
               <span id="telegram-agent-status-handle" dir="ltr">Bot handle: not reported</span>
             </div>
           </article>
-          <button class="metric metric-button" type="button" data-go="progress"
+          <button class="metric metric-button telegram-overview-gender" type="button" data-go="progress"
             data-progress-gender="identified"
             aria-label="View tracked Telegram students with an identified gender">
             <span class="metric-top"><span>Tracked Telegram student gender</span><span class="metric-icon" aria-hidden="true">◎</span></span>
@@ -2893,19 +3011,34 @@
               <span class="gender-overview-segment unknown" id="telegram-gender-unknown-bar"></span>
             </span>
             <span class="gender-overview-legend">
-              <span><i></i>Female <strong id="metric-telegram-female">—</strong> <small id="metric-telegram-female-percent">—%</small></span>
-              <span><i></i>Male <strong id="metric-telegram-male">—</strong> <small id="metric-telegram-male-percent">—%</small></span>
-              <span><i></i>Not identified <strong id="metric-telegram-gender-unknown-count">—</strong> <small id="metric-telegram-gender-unknown-percent">—%</small></span>
+              <span><i></i>Female <small id="metric-telegram-female-percent">—%</small> <strong id="metric-telegram-female">—</strong></span>
+              <span><i></i>Male <small id="metric-telegram-male-percent">—%</small> <strong id="metric-telegram-male">—</strong></span>
+              <span><i></i>Not identified <small id="metric-telegram-gender-unknown-percent">—%</small> <strong id="metric-telegram-gender-unknown-count">—</strong></span>
             </span>
             <span class="metric-foot">Telegram gender is inferred or manually set</span>
-            <span class="metric-foot">View students and update recorded gender →</span>
+            <span class="metric-foot gender-overview-action">View and update gender →</span>
           </button>
-          <article class="metric" aria-label="Telegram lesson completions">
+          <article class="metric telegram-overview-lessons" aria-label="Telegram lesson completions">
             <div class="metric-top"><span>Lessons completed</span><span class="metric-icon" aria-hidden="true">✓</span></div>
             <div class="metric-value" id="metric-telegram-lessons-completed">—</div>
             <div class="metric-foot" id="metric-telegram-lessons-completed-recent">Last 7 days —</div>
           </article>
+          <article class="metric telegram-overview-active" aria-label="Active Telegram learners in the last seven calendar days">
+            <div class="metric-top"><span>Active learners · 7 days</span></div>
+            <div class="metric-value" id="metric-telegram-active-learners">—</div>
+            <svg class="telegram-overview-sparkline" id="telegram-active-learners-sparkline" viewBox="0 0 140 28" role="img" aria-label="Loading active learner trend" focusable="false">
+              <polyline id="telegram-active-learners-sparkline-line" points=""></polyline>
+            </svg>
+            <div class="metric-foot">Unique learners active per day</div>
+          </article>
         </div>
+        <article class="panel workbook-panel" aria-labelledby="task-grading-title">
+          <div>
+            <h3 id="task-grading-title">Task grading AI</h3>
+            <p class="task-grading-provider" id="task-grading-provider">Checking grading model…</p>
+            <small id="task-grading-fallback" role="status" aria-live="polite"></small>
+          </div>
+        </article>
         <article class="panel telegram-class-panel" aria-labelledby="telegram-class-title">
           <h2 id="telegram-class-title">Class statistics</h2>
           <p>Class join counts are distinct users within each class and use the same seven local calendar dates as the group summary; a learner in multiple classes counts once in each class. The group summary deduplicates learners globally. Unmapped records appear under Unassigned; map each class group with TELEGRAM_CLASS_GROUPS.</p>
@@ -2975,6 +3108,42 @@
             <p>Loading historical group membership…</p>
           </div>
           <p class="activity-note">Group membership includes everyone in the Telegram group. Tracked learners have a saved progress record; the difference is the member count without one. Online presence comes from the signed-in Telegram account, and privacy settings may hide individual statuses. Join history begins when tracking started.</p>
+          <section class="telegram-command-usage" aria-labelledby="telegram-command-usage-title">
+            <div class="telegram-command-usage-heading">
+              <div>
+                <h3 id="telegram-command-usage-title">Student command usage</h3>
+                <p>Lifetime counts from tracked students, updated live as progress is saved.</p>
+              </div>
+              <strong class="telegram-command-usage-total" id="telegram-command-usage-total" role="status" aria-live="polite">0 uses</strong>
+            </div>
+            <div class="telegram-command-usage-groups">
+              <section class="telegram-command-usage-group" aria-labelledby="telegram-command-used-title">
+                <div class="telegram-command-usage-group-heading">
+                  <h4 id="telegram-command-used-title">Used commands</h4>
+                  <span id="telegram-command-used-count">Loading…</span>
+                </div>
+                <div class="telegram-command-table-wrap">
+                  <table class="telegram-command-table">
+                    <thead><tr><th scope="col">Command</th><th scope="col">What it does</th><th scope="col">Uses</th><th scope="col">Students</th></tr></thead>
+                    <tbody id="telegram-command-used-rows"><tr><td colspan="4">Loading command usage…</td></tr></tbody>
+                  </table>
+                </div>
+              </section>
+              <section class="telegram-command-usage-group" aria-labelledby="telegram-command-unused-title">
+                <div class="telegram-command-usage-group-heading">
+                  <h4 id="telegram-command-unused-title">Not used yet</h4>
+                  <span id="telegram-command-unused-count">Loading…</span>
+                </div>
+                <div class="telegram-command-table-wrap">
+                  <table class="telegram-command-table">
+                    <thead><tr><th scope="col">Command</th><th scope="col">What it does</th><th scope="col">Uses</th><th scope="col">Students</th></tr></thead>
+                    <tbody id="telegram-command-unused-rows"><tr><td colspan="4">Loading command usage…</td></tr></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+            <p class="telegram-command-usage-note">Tracking starts when this feature is deployed; earlier command use is not available. Numbered lessons are grouped together as <code>/&lt;number&gt;</code>.</p>
+          </section>
         </article>
         <article class="panel telegram-report-panel" aria-labelledby="telegram-report-title">
           <div class="telegram-report-toolbar">
@@ -3186,6 +3355,11 @@
           <article class="metric whatsapp-overview-card"><span class="metric-top">Enrolled students</span><strong class="metric-value" id="whatsapp-overview-students">—</strong><small>WhatsApp lesson progress records</small></article>
           <article class="metric whatsapp-overview-card"><span class="metric-top">Direct conversations</span><strong class="metric-value" id="whatsapp-overview-chats">—</strong><small>Saved one-to-one WhatsApp chats</small></article>
           <article class="metric whatsapp-overview-card"><span class="metric-top">Active in 24 hours</span><strong class="metric-value" id="whatsapp-overview-active">—</strong><small>Conversations with recent activity</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Active learners · 7 days</span><strong class="metric-value" id="whatsapp-active-learners-7d">—</strong><small>Unique enrolled learners who messaged</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Lessons passed</span><strong class="metric-value" id="whatsapp-lessons-passed">—</strong><small id="whatsapp-lessons-passed-detail">Across current learner progress</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">First-attempt accuracy</span><strong class="metric-value" id="whatsapp-exercise-accuracy">—</strong><small id="whatsapp-exercise-accuracy-detail">Recorded first-attempt questions</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Median reply time</span><strong class="metric-value" id="whatsapp-response-median">—</strong><small id="whatsapp-response-detail">Tracked student conversations · 30 days</small></article>
+          <article class="metric whatsapp-overview-card"><span class="metric-top">Manually marked paid</span><strong class="metric-value" id="whatsapp-paid-students">—</strong><small>Verified WhatsApp payment labels</small></article>
         </div>
         <div class="whatsapp-overview-columns">
           <article class="panel">
@@ -3195,6 +3369,41 @@
           <article class="panel">
             <div class="panel-head"><h3>Recent conversations</h3><button class="pagination button" type="button" data-go="chats">View all</button></div>
             <div class="whatsapp-recent-chats" id="whatsapp-recent-chats" aria-live="polite"><p class="empty">Open WhatsApp overview to load recent conversations.</p></div>
+          </article>
+        </div>
+        <div class="whatsapp-overview-columns whatsapp-analytics-history">
+          <article class="panel">
+            <div class="panel-head"><h3>Tracked learner messages · 30 days</h3><span>WhatsApp learners only</span></div>
+            <div id="whatsapp-analytics-activity-chart"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><h3>Student reply time · 30 days</h3><span>Median and average</span></div>
+            <p class="activity-summary" id="whatsapp-analytics-response-summary">Loading WhatsApp response metrics…</p>
+            <div id="whatsapp-analytics-response-chart"></div>
+          </article>
+        </div>
+        <div class="whatsapp-overview-columns whatsapp-analytics-history">
+          <article class="panel">
+            <div class="panel-head"><h3>Daily learning snapshots</h3><span>Saved once per day</span></div>
+            <p class="activity-summary">Cumulative lessons passed and learner totals. Daily history starts when analytics snapshots are enabled.</p>
+            <div id="whatsapp-snapshot-history"></div>
+            <p class="whatsapp-analytics-freshness" id="whatsapp-analytics-freshness">Analytics freshness is not available yet.</p>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><h3>Cross-platform learner identities</h3><span>Manual links only</span></div>
+            <p class="activity-summary">Only links you create here merge learner records. Similar names are never matched automatically; unlinked records count separately.</p>
+            <p class="activity-summary" id="whatsapp-identity-summary">Loading cross-platform learner counts…</p>
+            <form class="whatsapp-learner-link-form" id="whatsapp-learner-link-form">
+              <label for="whatsapp-identity-whatsapp">WhatsApp learner
+                <select id="whatsapp-identity-whatsapp" required><option value="">Select a learner</option></select>
+              </label>
+              <label for="whatsapp-identity-telegram">Telegram learner
+                <select id="whatsapp-identity-telegram" required><option value="">Select a learner</option></select>
+              </label>
+              <button type="submit">Link records</button>
+            </form>
+            <p class="whatsapp-learner-link-status" id="whatsapp-identity-status" aria-live="polite"></p>
+            <ul class="whatsapp-learner-links" id="whatsapp-learner-links" aria-live="polite"></ul>
           </article>
         </div>
         <div class="section-heading"><div><h3>Quick actions</h3><p>Open the WhatsApp tools without leaving this dashboard.</p></div></div>
@@ -4386,6 +4595,7 @@
                   <div id="lesson-video-preview-container" hidden>
                     <video id="lesson-video-preview" controls playsinline preload="metadata"
                       aria-label="Preview of the selected lesson video"></video>
+                    <small class="field-hint" id="lesson-video-preview-status" role="status" aria-live="polite"></small>
                     <small class="field-hint">Preview the selected video here before saving the lesson.</small>
                   </div>
                 </div>
@@ -4515,11 +4725,21 @@
       <section class="student-profile-section" aria-labelledby="student-profile-activity-title">
         <h3 id="student-profile-activity-title">Activity over the last 30 days</h3>
         <p class="student-profile-activity-status" id="student-profile-activity-status" aria-live="polite">Loading activity…</p>
-        <div id="student-profile-activity-chart"></div>
+        <p class="student-profile-activity-caption" id="student-profile-activity-caption">Each bar represents one day; taller bars indicate more activity. Hover a bar to see its date and exact counts.</p>
+        <div id="student-profile-activity-chart" aria-describedby="student-profile-activity-caption"></div>
       </section>
       <section class="student-profile-section" aria-labelledby="student-profile-progress-title">
         <h3 id="student-profile-progress-title">Progress and activity</h3>
         <div class="student-profile-grid" id="student-profile-details"></div>
+      </section>
+      <section class="student-profile-section" aria-labelledby="student-profile-lessons-title">
+        <h3 id="student-profile-lessons-title">Lesson checklist</h3>
+        <p class="student-profile-lesson-summary" id="student-profile-lesson-summary"></p>
+        <div id="student-profile-lessons"></div>
+      </section>
+      <section class="student-profile-section" aria-labelledby="student-profile-actions-title">
+        <h3 id="student-profile-actions-title">Student actions</h3>
+        <div class="student-profile-actions" id="student-profile-actions"></div>
       </section>
       <section class="student-profile-section" id="student-profile-addressing-section" aria-labelledby="student-profile-addressing-title" hidden>
         <h3 id="student-profile-addressing-title">Form of address</h3>
@@ -4534,10 +4754,6 @@
           </label>
           <small class="student-profile-note" id="student-profile-gender-status" aria-live="polite"></small>
         </div>
-      </section>
-      <section class="student-profile-section" aria-labelledby="student-profile-actions-title">
-        <h3 id="student-profile-actions-title">Student actions</h3>
-        <div class="student-profile-actions" id="student-profile-actions"></div>
       </section>
     </div>
   </dialog>
@@ -5345,7 +5561,24 @@
           credentials: 'same-origin',
           ...requestOptions
         });
-        const data = await response.json();
+        const responseText = await response.text();
+        let data;
+        try {
+          data = responseText ? JSON.parse(responseText) : {};
+        } catch {
+          const responseSummary = responseText.trim().replace(/\s+/g, ' ').slice(0, 200);
+          const responsePath = new URL(path, window.location.href).pathname;
+          if (response.ok) {
+            throw new Error(
+              `The dashboard server returned a non-JSON response (${response.status}) for ${responsePath}.`
+            );
+          }
+          data = {
+            error: responseSummary
+              ? `Request to ${responsePath} failed (${response.status}): ${responseSummary}`
+              : `Request to ${responsePath} failed (${response.status} ${response.statusText}).`
+          };
+        }
         if (response.status === 401) {
           clearDashboardApiCache();
           showAuthenticationScreen(false);
@@ -7322,7 +7555,37 @@
         ));
     }
 
+    function renderTelegramActiveLearnerMetric(stats, timeZone) {
+      const dailyActivity = stats.activeLearnersByDayLast7Days;
+      if (!Number.isSafeInteger(stats.activeLearnersLast7Days) ||
+          stats.activeLearnersLast7Days < 0 ||
+          !Array.isArray(dailyActivity) ||
+          dailyActivity.length !== 7 ||
+          dailyActivity.some(day =>
+            !day || typeof day.date !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(day.date) ||
+            !Number.isSafeInteger(day.activeLearners) || day.activeLearners < 0)) {
+        throw new Error('Telegram active learner statistics are incomplete.');
+      }
+
+      $('#metric-telegram-active-learners').textContent =
+        stats.activeLearnersLast7Days.toLocaleString();
+      const maximum = Math.max(1, ...dailyActivity.map(day => day.activeLearners));
+      const points = dailyActivity.map((day, index) => {
+        const x = 4 + index * 22;
+        const y = 24 - (day.activeLearners / maximum) * 18;
+        return `${x},${y.toFixed(1)}`;
+      });
+      const sparkline = $('#telegram-active-learners-sparkline');
+      sparkline.querySelector('polyline').setAttribute('points', points.join(' '));
+      sparkline.setAttribute('aria-label',
+        `Daily active learners over the last seven calendar days: ${dailyActivity
+          .map(day => `${formatDateKey(day.date, timeZone)}: ${day.activeLearners}`)
+          .join(', ')}`);
+    }
+
     function renderTelegramStats(stats, timeZone, periodDays) {
+      renderTelegramActiveLearnerMetric(stats, timeZone);
       const summary = $('#telegram-stats-summary');
       const memberValue = stats.totalGroupMembers === null
         ? 'Unavailable'
@@ -7398,6 +7661,40 @@
           <div class="telegram-stat-value stat-card-value">${stats.joinsLast7Days.toLocaleString()}</div>
           <div class="telegram-stat-foot stat-card-helper">Unique tracked learners · 7 calendar days</div>
         </div>`;
+
+      const commandUsage = stats.commandUsage;
+      if (!commandUsage || !Array.isArray(commandUsage.commands) ||
+          !Number.isSafeInteger(commandUsage.totalUses) || commandUsage.totalUses < 0) {
+        throw new Error('Telegram command usage data is incomplete.');
+      }
+      $('#telegram-command-usage-total').textContent =
+        `${commandUsage.totalUses.toLocaleString()} use${commandUsage.totalUses === 1 ? '' : 's'}`;
+      const commands = commandUsage.commands.map(item => {
+        if (typeof item.command !== 'string' || typeof item.description !== 'string' ||
+            !Number.isSafeInteger(item.uses) || item.uses < 0 ||
+            !Number.isSafeInteger(item.students) || item.students < 0) {
+          throw new Error('Telegram command usage contains an invalid entry.');
+        }
+        return item;
+      });
+      const usedCommands = commands.filter(item => item.uses > 0);
+      const unusedCommands = commands.filter(item => item.uses === 0);
+      const renderCommandRows = (commands, emptyMessage) => commands.length
+        ? commands.map(item => `<tr>
+            <td>${escapeHtml(item.command)}</td>
+            <td>${escapeHtml(item.description)}</td>
+            <td>${item.uses.toLocaleString()}</td>
+            <td>${item.students.toLocaleString()}</td>
+          </tr>`).join('')
+        : `<tr><td colspan="4">${emptyMessage}</td></tr>`;
+      const commandCountLabel = count =>
+        `${count.toLocaleString()} command${count === 1 ? '' : 's'}`;
+      $('#telegram-command-used-count').textContent = commandCountLabel(usedCommands.length);
+      $('#telegram-command-unused-count').textContent = commandCountLabel(unusedCommands.length);
+      $('#telegram-command-used-rows').innerHTML =
+        renderCommandRows(usedCommands, 'No commands have been used yet.');
+      $('#telegram-command-unused-rows').innerHTML =
+        renderCommandRows(unusedCommands, 'All supported commands have been used.');
 
       if (!Array.isArray(stats.dailyStats) || stats.dailyStats.length !== periodDays) {
         throw new Error('Telegram daily statistics are incomplete.');
@@ -8442,6 +8739,14 @@
         timeZone,
         endDate: classEndDate
       })}`, telegramOverviewOptions);
+      $('#task-grading-provider').textContent = data.taskGrading?.provider === 'Gemini'
+        ? 'Gemini'
+        : `Ollama — ${data.taskGrading?.model || 'configured model'}`;
+      $('#task-grading-fallback').textContent = data.taskGrading?.fallbackProvider === 'Ollama'
+        ? `Falls back to local Ollama — ${data.taskGrading.fallbackModel}.`
+        : data.taskGrading?.provider === 'Ollama'
+          ? 'Used directly; Gemini grading is not configured.'
+          : '';
       $('#metric-telegram-joins').textContent =
         `Joined today ${data.telegramJoinedToday.toLocaleString()} · last 7 calendar days ${data.telegramJoinedLast7Days.toLocaleString()} · ${data.telegramGroupRosterIsFresh ? 'live roster current' : 'roster stale; progress records only'}`;
       setDashboardStat($('#metric-telegram-lessons-completed'), data.telegramLessonsCompleted);
@@ -8524,19 +8829,78 @@
       }).join('');
     }
 
+    function renderWhatsappSnapshotHistory(snapshots) {
+      const container = $('#whatsapp-snapshot-history');
+      const recentSnapshots = Array.isArray(snapshots) ? snapshots.slice(-7) : [];
+      if (!recentSnapshots.length) {
+        container.innerHTML = '<p class="empty">No saved daily snapshots yet.</p>';
+        return;
+      }
+      const maximumLessons = Math.max(1, ...recentSnapshots.map(snapshot =>
+        snapshot.metrics.lessonsPassed));
+      container.innerHTML = `<div class="whatsapp-activity-chart" role="img" aria-label="Cumulative lessons passed in the last seven saved daily snapshots">${recentSnapshots.map(snapshot => {
+        const metrics = snapshot.metrics;
+        const height = Math.round(metrics.lessonsPassed / maximumLessons * 100);
+        return `<div class="whatsapp-activity-day" title="${escapeHtml(snapshot.date)}: ${metrics.lessonsPassed.toLocaleString()} lessons passed, ${metrics.students.toLocaleString()} learners">
+          <strong>${metrics.lessonsPassed.toLocaleString()}</strong>
+          <div class="whatsapp-activity-bar"><span style="--bar-height:${height}%;--bar-min-height:${metrics.lessonsPassed ? 3 : 0}px"></span></div>
+          <small>${escapeHtml(snapshot.date.slice(5))}</small>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    function renderWhatsappLearnerLinks(analytics) {
+      const counts = analytics.crossPlatform;
+      $('#whatsapp-identity-summary').textContent =
+        `${counts.uniqueLearners.toLocaleString()} unique learners · ${counts.whatsappStudents.toLocaleString()} WhatsApp records · ${counts.telegramStudents.toLocaleString()} Telegram records · ${counts.matchedLearners.toLocaleString()} explicitly matched identities`;
+      const renderOptions = (students, platform) => students.map(student => {
+        const shortId = student.jid.slice(-8);
+        const label = [
+          student.name,
+          student.gradeName,
+          `${platform} …${shortId}`
+        ].filter(Boolean).join(' · ');
+        return `<option value="${escapeHtml(student.jid)}">${escapeHtml(label)}</option>`;
+      }).join('');
+      $('#whatsapp-identity-whatsapp').innerHTML =
+        `<option value="">Select a learner</option>${renderOptions(analytics.linkCandidates.whatsapp, 'WhatsApp')}`;
+      $('#whatsapp-identity-telegram').innerHTML =
+        `<option value="">Select a learner</option>${renderOptions(analytics.linkCandidates.telegram, 'Telegram')}`;
+      const links = Array.isArray(analytics.learnerLinks) ? analytics.learnerLinks : [];
+      $('#whatsapp-learner-links').innerHTML = links.length
+        ? links.map(link => `
+          <li class="whatsapp-learner-link${link.active ? '' : ' is-stale'}">
+            <span class="whatsapp-learner-link-names">${escapeHtml(link.whatsappName)} ↔ ${escapeHtml(link.telegramName)}${link.active ? '' : ' · record unavailable'}</span>
+            ${viewerMode ? '' : `<button class="whatsapp-learner-link-remove" type="button" data-remove-learner-link="${escapeHtml(link.id)}">Unlink</button>`}
+          </li>`).join('')
+        : '<li class="empty">No manual learner links yet.</li>';
+    }
+
     async function loadWhatsappOverview() {
       if (!$('#section-whatsapp').classList.contains('active')) return;
       whatsappLastOverviewRefreshAt = Date.now();
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      const progressQuery = new URLSearchParams({ timeZone, platform: 'whatsapp' });
-      const [overview, progress, status, recentChats] = await Promise.all([
+      let snapshotError = '';
+      if (!viewerMode) {
+        try {
+          await api('/api/admin/whatsapp-analytics/snapshot', {
+            method: 'POST',
+            body: JSON.stringify({ timeZone })
+          });
+        } catch (error) {
+          snapshotError = error.message;
+          console.error('[Dashboard Analytics] Could not save today’s WhatsApp snapshot:', error.message);
+        }
+      }
+      const analyticsQuery = new URLSearchParams({ timeZone, days: '30' });
+      const [overview, status, recentChats, analytics] = await Promise.all([
         api(`/api/admin/overview?${new URLSearchParams({ timeZone })}`),
-        api(`/api/admin/progress?${progressQuery}`),
         api('/api/admin/agent-status'),
-        api('/api/admin/chats?offset=0&limit=5&sort=date-desc&read=all')
+        api('/api/admin/chats?offset=0&limit=5&sort=date-desc&read=all'),
+        api(`/api/admin/whatsapp-analytics?${analyticsQuery}`, { forceDashboardRefresh: true })
       ]);
       if (!$('#section-whatsapp').classList.contains('active')) return;
-      const students = progress.students;
+      const { summary } = analytics;
       const stateLabels = {
         connected: 'Connected',
         connecting: 'Connecting',
@@ -8551,10 +8915,49 @@
         : status.lastHeartbeatAt
           ? `Last status update ${formatDate(status.lastHeartbeatAt)}`
           : 'WhatsApp agent has not reported its status yet.';
-      setDashboardStat($('#whatsapp-overview-students'), students.length);
+      setDashboardStat($('#whatsapp-overview-students'), summary.students);
       setDashboardStat($('#whatsapp-overview-chats'), overview.totalChats);
       setDashboardStat($('#whatsapp-overview-active'), overview.activeToday);
+      setDashboardStat($('#whatsapp-active-learners-7d'), summary.activeStudentsLast7Days);
+      setDashboardStat($('#whatsapp-lessons-passed'), summary.lessonsPassed);
+      $('#whatsapp-lessons-passed-detail').textContent =
+        `${summary.lessonsReceived.toLocaleString()} lessons received · ${summary.lessonCompletionPercent ?? '—'}% completion`;
+      $('#whatsapp-exercise-accuracy').textContent =
+        summary.firstAttemptAccuracyPercent === null
+          ? '—'
+          : `${summary.firstAttemptAccuracyPercent}%`;
+      $('#whatsapp-exercise-accuracy-detail').textContent =
+        `${summary.exerciseCorrectQuestions.toLocaleString()} correct of ${summary.exerciseTotalQuestions.toLocaleString()} recorded questions`;
+      $('#whatsapp-response-median').textContent = summary.medianResponseMs === null
+        ? '—'
+        : formatResponseDelay(summary.medianResponseMs);
+      $('#whatsapp-response-detail').textContent =
+        `${summary.answeredStudentTurns.toLocaleString()} answered turns · ${summary.unansweredLatestTurns.toLocaleString()} latest turns awaiting reply`;
+      setDashboardStat($('#whatsapp-paid-students'), summary.manuallyMarkedPaid);
       renderWhatsappWeeklyActivity(overview.weeklyChatActivity);
+      renderStudentMessageTrend(
+        analytics.dailyActivity,
+        '#whatsapp-analytics-activity-chart',
+        { studentLabel: 'Enrolled student messages', activityLabel: 'incoming messages' }
+      );
+      renderStudentResponseTrend({
+        responseCount: summary.answeredStudentTurns,
+        medianResponseMs: summary.medianResponseMs,
+        averageResponseMs: summary.averageResponseMs,
+        unansweredIncomingCount: summary.unansweredLatestTurns,
+        dailyActivity: analytics.dailyActivity
+      }, '#whatsapp-analytics-response-summary', '#whatsapp-analytics-response-chart');
+      renderWhatsappSnapshotHistory(analytics.snapshots);
+      renderWhatsappLearnerLinks(analytics);
+      const freshness = analytics.freshness;
+      const heartbeat = freshness.agentHeartbeatAt
+        ? `${freshness.agentConnectionState} · ${formatDate(freshness.agentHeartbeatAt)}`
+        : 'not reported';
+      const historyUpdated = freshness.latestDailySnapshotAt
+        ? formatDate(freshness.latestDailySnapshotAt)
+        : 'no snapshot recorded';
+      $('#whatsapp-analytics-freshness').textContent =
+        `Calculated ${formatDate(freshness.calculatedAt)} in ${analytics.calculationDurationMs} ms · agent heartbeat ${heartbeat} · latest daily snapshot ${historyUpdated}${snapshotError ? ` · snapshot save failed: ${snapshotError}` : ''}`;
       $('#whatsapp-recent-chats').innerHTML = recentChats.chats.length
         ? recentChats.chats.map(chat => `
           <button class="whatsapp-recent-chat" type="button" data-whatsapp-recent-chat="${escapeHtml(chat.jid)}">
@@ -8872,9 +9275,14 @@
       const includeOutgoing = options.includeOutgoing !== false;
       const studentLabel = options.studentLabel || 'Student messages';
       const activityLabel = options.activityLabel || 'student messages';
+      const descriptionAttribute = options.descriptionId
+        ? ` aria-describedby="${escapeHtml(options.descriptionId)}"`
+        : '';
       const maximum = Math.max(1, ...days.map(day => day.incoming + day.outgoing));
-      container.innerHTML = days.length ? `
-        <div class="student-insight-chart" role="img" aria-label="Daily ${escapeHtml(studentLabel.toLowerCase())}${includeOutgoing ? ' and agent replies' : ''} over the selected period">
+      const hasActivity = days.some(day =>
+        day.incoming > 0 || (includeOutgoing && day.outgoing > 0));
+      container.innerHTML = days.length && hasActivity ? `
+        <div class="student-insight-chart" role="img" aria-label="Daily ${escapeHtml(studentLabel.toLowerCase())}${includeOutgoing ? ' and agent replies' : ''} over the selected period"${descriptionAttribute}>
           ${days.map(day => {
             const incomingHeight = day.incoming / maximum * 54;
             const outgoingHeight = day.outgoing / maximum * 54;
@@ -8888,7 +9296,9 @@
           }).join('')}
         </div>
         <div class="student-insight-legend"><span><i></i>${escapeHtml(studentLabel)}</span>${includeOutgoing ? '<span><i class="outgoing-key" style="--series-color:#79a8cf"></i>Agent replies</span>' : ''}</div>` :
-        '<div class="empty">No daily activity data for this period.</div>';
+        days.length
+          ? '<div class="student-profile-activity-empty">No activity recorded during this period.</div>'
+          : '<div class="empty">No daily activity data for this period.</div>';
     }
 
     function renderStudentResponseTrend(activity, summarySelector, chartSelector) {
@@ -9069,7 +9479,7 @@
         gradeSelect.innerHTML = '<option value="">No grades</option>';
         gradeSelect.disabled = true;
         trackSelect.disabled = true;
-        chart.innerHTML = '<div class="empty">No sequential curriculum lessons are configured.</div>';
+        chart.innerHTML = '<div class="empty">No Grammar, SPINE, or Literature lessons are configured.</div>';
         return;
       }
 
@@ -9090,7 +9500,7 @@
         const group = gradeGroups.find(item => item.gradeKey === gradeSelect.value);
         const track = group?.tracks.find(item => item.track === trackSelect.value);
         if (!track?.lessons.length) {
-          chart.innerHTML = '<div class="empty">No sequential lessons are configured for this track and grade.</div>';
+          chart.innerHTML = '<div class="empty">No lessons are configured for this track and grade.</div>';
           return;
         }
         const maximum = Math.max(1, ...track.lessons.map(lesson => lesson.studentsReached));
@@ -9767,6 +10177,9 @@
           const activityUnit = student.platform === 'Telegram'
             ? 'activity event'
             : 'incoming message';
+          $('#student-profile-activity-caption').textContent = student.platform === 'Telegram'
+            ? 'Each green bar represents one day of Telegram activity; taller bars indicate more events. Hover a bar to see its date and exact count.'
+            : 'Each bar represents one day. Green shows incoming student messages and blue shows agent replies; taller bars indicate more activity. Hover a bar to see its date and exact counts.';
           const count = activity.totalMessages;
           const activeDays = activity.activeDays;
           status.textContent =
@@ -9774,7 +10187,8 @@
           renderStudentMessageTrend(activity.dailyActivity, '#student-profile-activity-chart', {
             includeOutgoing: student.platform === 'WhatsApp',
             studentLabel: student.platform === 'Telegram' ? 'Student activity' : 'Student messages',
-            activityLabel: student.platform === 'Telegram' ? 'student activity events' : 'student messages'
+            activityLabel: student.platform === 'Telegram' ? 'student activity events' : 'student messages',
+            descriptionId: 'student-profile-activity-caption'
           });
         })
         .catch(error => {
@@ -9824,6 +10238,61 @@
         field('Latest task answer', formatDate(student.lastTaskSubmissionAt)),
         field('Current lesson ID', student.currentLessonId)
       ].join('');
+      const lessonStatusLabels = {
+        completed: 'Task completed',
+        in_progress: 'In progress',
+        reattempt: 'Checked · retry needed',
+        received: 'Received · waiting in order',
+        not_received: 'Not received'
+      };
+      const campaignStatusLabels = {
+        waiting: 'Delivered · waiting in order',
+        in_progress: 'Task in progress',
+        checking: 'Checking task',
+        retry_needed: 'Checked · retry needed',
+        awaiting_clarification: 'Answer needs clarification',
+        check_failed: 'Task check failed · retry pending',
+        delivery_failed: 'Lesson delivery incomplete',
+        completed: 'Task completed'
+      };
+      const lessonProgress = Array.isArray(student.lessonProgress)
+        ? student.lessonProgress
+        : [];
+      const receivedCount = lessonProgress.filter(lesson => lesson.received).length;
+      const completedCount = lessonProgress.filter(lesson => lesson.completed).length;
+      $('#student-profile-lesson-summary').textContent = lessonProgress.length
+        ? `${receivedCount} of ${lessonProgress.length} lessons received · ${completedCount} task${completedCount === 1 ? '' : 's'} completed`
+        : 'No sequential lessons are configured for this grade.';
+      const lessonTracks = new Map();
+      for (const lesson of lessonProgress) {
+        const trackLessons = lessonTracks.get(lesson.trackName) || [];
+        trackLessons.push(lesson);
+        lessonTracks.set(lesson.trackName, trackLessons);
+      }
+      const hasPendingLessonDelivery = [
+        student.sendLessonRequest?.status,
+        student.skipRequest?.status
+      ].some(status => ['queued', 'processing'].includes(status));
+      const renderProfileLesson = lesson => {
+        const sendableLesson = student.availableLessons?.find(item =>
+          item.id === lesson.id && item.track === lesson.track);
+        const sendAction = sendableLesson
+          ? `<button type="button" data-profile-action="send-specific" data-lesson-key="${escapeHtml(sendableLesson.selectionKey)}" ${hasPendingLessonDelivery ? 'disabled' : ''}>${lesson.received ? 'Send again' : 'Send'}</button>`
+          : '<span class="student-profile-lesson-unavailable">Unavailable</span>';
+        return `<li class="student-profile-lesson">
+          <span><strong>${escapeHtml(lesson.title)}</strong><small>${escapeHtml(lesson.id)}${lesson.deliveredAt ? ` · Sent ${escapeHtml(formatDate(lesson.deliveredAt))}` : ''}</small></span>
+          <span class="student-profile-lesson-actions">
+            <span class="student-profile-lesson-status" data-status="${escapeHtml(lesson.campaignStatus || lesson.status)}">${escapeHtml(campaignStatusLabels[lesson.campaignStatus] || lessonStatusLabels[lesson.status] || 'Not received')}</span>
+            ${sendAction}
+          </span>
+        </li>`;
+      };
+      $('#student-profile-lessons').innerHTML = lessonTracks.size
+        ? [...lessonTracks.entries()].map(([trackName, lessons]) => `<div class="student-profile-lesson-track">
+            <h4>${escapeHtml(trackName)}</h4>
+            <ol class="student-profile-lesson-list">${lessons.map(renderProfileLesson).join('')}</ol>
+          </div>`).join('')
+        : '<p class="student-profile-note">No lesson progress to show.</p>';
       $('#student-profile-gender').value = student.genderOverride || 'auto';
       $('#student-profile-gender-status').textContent =
         student.genderOverride && student.genderOverride !== 'auto'
@@ -9984,8 +10453,10 @@
         showError('Could not find this student in the progress roster. Refresh the list and try again.');
         return;
       }
-      if (button.dataset.profileAction === 'send') {
-        const selectionKey = $('#student-profile-actions').querySelector('[data-profile-lesson]').value;
+      if (['send', 'send-specific'].includes(button.dataset.profileAction)) {
+        const selectionKey = button.dataset.profileAction === 'send-specific'
+          ? button.dataset.lessonKey
+          : $('#student-profile-actions').querySelector('[data-profile-lesson]').value;
         const picker = row.querySelector('[data-send-lesson-picker]');
         const option = [...(picker?.querySelectorAll('[data-lesson-key]') || [])]
           .find(item => item.dataset.lessonKey === selectionKey);
@@ -13979,6 +14450,12 @@
       document.body.classList.toggle('telegram-only', !isWhatsapp);
       $('#telegram-sidebar-group').hidden = isWhatsapp;
       $('#whatsapp-sidebar-group').hidden = !isWhatsapp;
+      const telegramLogo = $('.brand-logo-svg:not(.brand-whatsapp-logo-svg)');
+      const whatsappLogo = $('.brand-whatsapp-logo-svg');
+      if (isWhatsapp) telegramLogo.setAttribute('hidden', '');
+      else telegramLogo.removeAttribute('hidden');
+      if (isWhatsapp) whatsappLogo.removeAttribute('hidden');
+      else whatsappLogo.setAttribute('hidden', '');
       document.querySelectorAll('[data-workspace]').forEach(button => {
         button.setAttribute('aria-pressed', String(button.dataset.workspace === workspace));
       });
@@ -14745,6 +15222,51 @@
     $('#whatsapp-overview-refresh').addEventListener('click', () => {
       loadWhatsappOverview().catch(error =>
         showError(`Could not refresh WhatsApp overview: ${error.message}`));
+    });
+    $('#whatsapp-learner-link-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const whatsappJid = $('#whatsapp-identity-whatsapp').value;
+      const telegramJid = $('#whatsapp-identity-telegram').value;
+      const status = $('#whatsapp-identity-status');
+      if (!whatsappJid || !telegramJid) {
+        status.textContent = 'Select one learner from each platform.';
+        return;
+      }
+      const submit = event.currentTarget.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      status.textContent = 'Saving the explicit learner link…';
+      try {
+        await api('/api/admin/learner-links', {
+          method: 'POST',
+          body: JSON.stringify({ whatsappJid, telegramJid })
+        });
+        status.textContent = 'Learner records linked. Combined unique counts have been updated.';
+        await loadWhatsappOverview();
+      } catch (error) {
+        status.textContent = `Could not link learner records: ${error.message}`;
+        showError(`Could not link learner records: ${error.message}`);
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    $('#whatsapp-learner-links').addEventListener('click', async event => {
+      const button = event.target.closest('[data-remove-learner-link]');
+      if (!button) return;
+      button.disabled = true;
+      const status = $('#whatsapp-identity-status');
+      status.textContent = 'Removing the manual link…';
+      try {
+        await api(`/api/admin/learner-links/${encodeURIComponent(button.dataset.removeLearnerLink)}`, {
+          method: 'DELETE'
+        });
+        status.textContent = 'Learner link removed. The records now count separately.';
+        await loadWhatsappOverview();
+      } catch (error) {
+        status.textContent = `Could not remove learner link: ${error.message}`;
+        showError(`Could not remove learner link: ${error.message}`);
+      } finally {
+        button.disabled = false;
+      }
     });
     $('#whatsapp-recent-chats').addEventListener('click', event => {
       const button = event.target.closest('[data-whatsapp-recent-chat]');
@@ -16157,8 +16679,11 @@
         if (quickSelect) quickSelect.value = gradeKey;
 
         $('#curriculum-grade-title').textContent = data.name;
+        const literatureLessonCount = (data.collections || [])
+          .reduce((total, collection) =>
+            total + (Array.isArray(collection.lessons) ? collection.lessons.length : 0), 0);
         $('#curriculum-grade-meta').textContent =
-          `${data.stageName} (${data.stageNameEn}) · ${data.lessons.length} Grammar lessons · ${data.standaloneLessons.length} SPINE lessons · per-lesson counts recorded from now on`;
+          `${data.stageName} (${data.stageNameEn}) · ${data.lessons.length} Grammar lessons · ${data.standaloneLessons.length} SPINE lessons · ${literatureLessonCount} Literature lessons · per-lesson counts recorded from now on`;
 
         // Render keywords
         const keywordsBar = $('#curriculum-keywords-bar');
@@ -16174,7 +16699,9 @@
         // Render lessons list
         const lessonsList = $('#curriculum-lessons-list');
         if (lessonsList) {
-          if (data.lessons.length === 0 && data.standaloneLessons.length === 0) {
+          if (data.lessons.length === 0 &&
+              data.standaloneLessons.length === 0 &&
+              literatureLessonCount === 0) {
             lessonsList.innerHTML = `
               <div class="lesson-empty-card">
                 <div style="font-size:36px;margin-bottom:8px">📖</div>
@@ -16420,6 +16947,7 @@
         videoStatus.textContent = `🟢 Video attached: ${currentVideoPath.split('/').pop()}`;
         videoStatus.style.background = '#e4f4ea';
         videoStatus.style.color = '#156d46';
+        previewLessonVideoPath(currentVideoPath);
       } else {
         videoStatus.textContent = 'No video selected';
         videoStatus.style.background = '#f0f5f2';
@@ -16461,23 +16989,51 @@
       const video = $('#lesson-video-preview');
       if (video) {
         video.pause();
+        video.onerror = null;
+        video.onloadedmetadata = null;
+        delete video.dataset.previewSource;
         video.removeAttribute('src');
         video.load();
       }
       $('#lesson-video-preview-container').hidden = true;
+      $('#lesson-video-preview-status').textContent = '';
       if (lessonVideoPreviewUrl) {
         URL.revokeObjectURL(lessonVideoPreviewUrl);
         lessonVideoPreviewUrl = null;
       }
     }
 
+    function setLessonVideoPreviewSource(source) {
+      const video = $('#lesson-video-preview');
+      video.dataset.previewSource = source;
+      video.onerror = () => {
+        if (video.dataset.previewSource === source) {
+          $('#lesson-video-preview-status').textContent = 'Video preview could not be loaded.';
+        }
+      };
+      video.onloadedmetadata = () => {
+        if (video.dataset.previewSource === source) {
+          $('#lesson-video-preview-status').textContent = 'Preview ready.';
+        }
+      };
+      video.src = source;
+      $('#lesson-video-preview-status').textContent = 'Loading preview…';
+      $('#lesson-video-preview-container').hidden = false;
+      video.load();
+    }
+
+    function previewLessonVideoPath(relativePath) {
+      clearLessonVideoPreview();
+      if (!relativePath) return;
+      setLessonVideoPreviewSource(
+        `/api/admin/curriculum/video-preview?path=${encodeURIComponent(relativePath)}`
+      );
+    }
+
     function previewLessonVideoFile(file) {
       clearLessonVideoPreview();
       lessonVideoPreviewUrl = URL.createObjectURL(file);
-      const video = $('#lesson-video-preview');
-      video.src = lessonVideoPreviewUrl;
-      $('#lesson-video-preview-container').hidden = false;
-      video.load();
+      setLessonVideoPreviewSource(lessonVideoPreviewUrl);
     }
 
     function clearSelectedLessonVideo() {
@@ -16825,12 +17381,14 @@
         existingSelect.addEventListener('change', () => {
           const val = existingSelect.value;
           if (val) {
-            clearLessonVideoPreview();
             $('#lesson-form-video-path').value = val;
             const status = $('#selected-video-status');
             status.textContent = `🟢 Selected: ${val.split('/').pop()}`;
             status.style.background = '#eef2fa';
             status.style.color = '#2b5597';
+            previewLessonVideoPath(val);
+          } else {
+            clearSelectedLessonVideo();
           }
         });
       }
@@ -17005,7 +17563,7 @@
               throw new Error('Please enter the exercise questions.');
             }
 
-            await api('/api/admin/curriculum/lesson', {
+            const savedLesson = await api('/api/admin/curriculum/lesson', {
               method: 'POST',
               body: JSON.stringify({
                 gradeKey,
@@ -17029,6 +17587,11 @@
                 }
               })
             });
+            if (savedLesson.automaticLessonDelivery?.errors?.length) {
+              showError(
+                `Lesson saved, but automatic delivery could not be queued: ${savedLesson.automaticLessonDelivery.errors.join('; ')}`
+              );
+            }
 
             $('#lesson-modal').hidden = true;
             clearLessonVideoPreview();
@@ -17272,6 +17835,16 @@
     });
 
     async function initializeDashboardAuth() {
+      if (window.location.protocol === 'file:') {
+        showAuthenticationScreen(false);
+        $('#auth-title').textContent = 'Open the dashboard from its server';
+        $('#auth-description').textContent =
+          'This HTML file was opened directly from disk, so it cannot connect to the dashboard API.';
+        $('#auth-form').hidden = true;
+        $('#auth-help').hidden = true;
+        $('#auth-file-help').hidden = false;
+        return;
+      }
       try {
         const authPath = viewerMode ? '/api/viewer/auth' : '/api/admin/auth';
         const response = await fetch(`${authPath}/status`, {

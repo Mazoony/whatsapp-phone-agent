@@ -27,7 +27,13 @@ TELEGRAM_CLASS_GROUPS={"-1001234567890":"grade_2_secondary"}
 
 In a configured lessons group, `/lesson` privately sends the student the available course tracks. The student must start the bot in a private chat first, then choose `/grammar`, `/spine`, or `/literature` there. `/grammar` in the group still starts the grammar lesson directly.
 
+The Telegram overview also records how many times each supported student command is used and how many distinct students use it. Counts start when command tracking is deployed; earlier usage cannot be reconstructed.
+
 The Telegram dashboard's **Lesson campaigns** section can send one or several consecutive grammar lessons to active students' private chats. Choose a grade, an activity window, recipients, and either a specific lesson sequence or each student's next lessons. Preview each recipient's assignment and exclusions before confirming. Campaign materials are sent together, while exercises remain assigned and graded in order; students must finish the current campaign exercise before navigating to another lesson.
+
+For each student, campaign assignments retain lesson order, delivery and task status, and a snapshot of the task definition used at send time. Submissions are checked against that assigned version, retries stay on the same task, and duplicate Telegram task-message updates are ignored. The student profile shows whether campaign tasks are waiting, in progress, retry-needed, completed, or affected by a delivery/check failure.
+
+When a new sequential lesson is saved in the dashboard with its video and exercise ready, it is automatically queued for eligible WhatsApp and Telegram learners in the same grade who completed the preceding lessons. The automatic campaign only includes learners with activity in the previous 365 days and valid WhatsApp or Telegram private-chat eligibility. Editing an existing lesson, adding the first lesson to a grade, or saving a lesson without ready materials does not trigger a send.
 
 Telegram campaigns can also be scheduled daily or weekly at a chosen Sudan-local time. Recurring runs use each student's then-current next lessons and activity eligibility; students with an unfinished exercise or unavailable materials are skipped for that run. Stop a recurring schedule from the dashboard to prevent future runs. If the Telegram agent was offline at a scheduled time, it queues one run when it reconnects and advances to the next future occurrence rather than replaying every missed run.
 
@@ -40,6 +46,14 @@ The Telegram announcements dashboard can queue the existing payment information 
 ### Local Overview workbook
 
 When the dashboard runs with local Telegram data, it writes `data/overview_statistics.xlsx` and refreshes it shortly after progress, lesson, gender-override, or account-broadcast data changes. It keeps one history row per day; a daily refresh remains as a fallback. In remote-dashboard mode, the workbook is maintained by the dashboard running alongside the Telegram data.
+
+### WhatsApp analytics and cross-platform learners
+
+The WhatsApp workspace reports active enrolled learners, lesson progress, recorded first-attempt exercise accuracy, response times, and manually verified paid labels. Message and reply trends are calculated from saved WhatsApp chat history; active-learner counts also use saved chat-activity timestamps. These metrics include enrolled learners only. Reply time is the interval from a student message to the next saved agent reply; it is not a delivery receipt or provider latency measure.
+
+The dashboard saves aggregate WhatsApp snapshots at startup and once per day, and an admin refresh updates the current day's snapshot. Snapshots are kept in `data/dashboard_analytics.json` for up to 365 days per time zone. WhatsApp progress does not contain reliable historical lesson-completion timestamps, so historical learning totals start when snapshots are first captured and are not backfilled.
+
+Cross-platform unique-learner totals merge records only when an admin explicitly links a WhatsApp learner to a Telegram learner in the WhatsApp workspace. Names and usernames are never used to guess identity; unlinked records count separately. Remove an incorrect link there to restore separate counts. Analytics also show when chat history and progress files were last updated, the agent heartbeat, and the time taken to calculate the current metrics.
 
 ### Google Sheets Overview history (optional)
 
