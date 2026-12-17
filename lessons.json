@@ -434,6 +434,35 @@
               "The old pirate / the old sialor",
               "Wooden box / wooden chest"
             ]
+          },
+          {
+            "id": "lesson_4",
+            "title": "Chapter 1: The Old Pirate_Page 2",
+            "videoFile": "media/lessons/grade_3_secondary/treasure_island/Treasure_Island_-_Chapter_1_The_Old_Pirate_-_Lesson_4.mp4",
+            "caption": "🎬 فيديو الحصة | مستر مازن (eShool)",
+            "introMessage": "يا هلا بيك! الحصة برسل ليك الفيديو والتمرين هسي 👇",
+            "hasExercise": true,
+            "taskMessage": "حل الأسئلة دي و صرف الأفعال التحت. أكتب التصريف التاني و التالت:\n\n1- Who said ‘Do many people stay here’?  \n2- How much money did the sailor give Jim’s father?\n3- For how long did the captain satay at the hotel?\n4- What did the captain do when he was drunk?\n5 - What did the captain tell Jim when he brought him the rum?\n6 - When did Jim’s father fell sick?\n7 - What is the name of the doctor who came to see Jim’s father?\t\n8- Reply\n9- Say\n10 -Take \n11- Give\n12 -Bring\n13- Carry\n14- Know\n15- Drink\n16 -Tell\n17 -Pay",
+            "sourceNotes": "",
+            "answerKey": [
+              "The sailor / the captain",
+              "4 gold coins",
+              "Several weeks",
+              "He sang songs and shouted.",
+              "Stories about pirates and ships",
+              "Winter",
+              "Dr. Livesy",
+              "replied",
+              "said    said",
+              "took    taken",
+              "gave    given",
+              "brought   brought",
+              "carried",
+              "knew     known",
+              "drank     drunk",
+              "told      told",
+              "paid    paid"
+            ]
           }
         ]
       }

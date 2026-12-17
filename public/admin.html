@@ -480,6 +480,10 @@
     body.sidebar-collapsed .nav-item.active::before { left: -11px; }
     body.sidebar-collapsed .nav-update-badge { position: absolute; top: -7px; right: -7px; margin: 0; }
     body.sidebar-collapsed .sidebar-toggle { width: 44px; height: 44px; justify-self: center; padding: 0; justify-content: center; }
+    @media (min-width: 701px) {
+      body.sidebar-collapsed .workspace-switcher { grid-template-columns: minmax(0, 1fr); gap: 3px; margin-bottom: 16px; padding: 3px; }
+      body.sidebar-collapsed .workspace-switcher button { min-height: 28px; padding: 0 2px; border-radius: 7px; font-size: 9px; letter-spacing: -.2px; line-height: 1; white-space: nowrap; }
+    }
     body.sidebar-collapsed .nav-item::after,
     body.sidebar-collapsed .sidebar-toggle::after {
       position: fixed;
