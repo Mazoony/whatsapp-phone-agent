@@ -69,11 +69,7 @@ import {
 } from './telegram_blocked_recipients.js';
 import { createTelegramStudentGenderStore } from './telegram_student_gender_store.js';
 import {
-  getDueLessonAnswerReminders,
-  LESSON_ANSWER_REMINDER_CHECK_INTERVAL_MS,
-  LESSON_ANSWER_REMINDER_MESSAGE,
-  markLessonAnswerReminderSuppressed,
-  markLessonAnswerReminderSent
+  LESSON_ANSWER_REMINDER_MESSAGE
 } from './lesson_answer_reminders.js';
 import { recordTelegramLessonAnnouncementOptIn } from './telegram_announcement_recipients.js';
 import {
@@ -81,15 +77,18 @@ import {
   recordTelegramStudentCommandUsage
 } from './telegram_student_command_usage.js';
 import {
-  DAILY_MOTIVATION_REMINDER_MESSAGE,
-  formatWeeklyGoalMessage,
   getDueStudentMotivationMessages,
   getStudentGoalCommand,
   getStudentLocalDate,
   getStudentReminderCommand,
-  STUDENT_MOTIVATION_CHECK_INTERVAL_MS,
   STUDENT_MOTIVATION_TIME_ZONE
 } from './student_motivation.js';
+import {
+  BOT_MESSAGES_FILE,
+  BOT_MESSAGE_SEND_COUNTS_FILE,
+  getBotMessage,
+  recordBotMessageSent
+} from './bot_messages.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(APP_DIR, 'data');
@@ -143,8 +142,8 @@ function saveJsonAtomically(filePath, value) {
   }
 }
 
-function getStudentMilestoneMessage(lessonsCompleted) {
-  return `🎉 برافو عليك! كملت ${lessonsCompleted} حصص بنجاح.\n\nتقدمك واضح، وخطوة صغيرة كل يوم بتقربك من هدفك. واصل بالوتيرة المناسبة ليك 🌟`;
+function getStudentMilestoneMessage(lessonsCompleted, filePath = BOT_MESSAGES_FILE) {
+  return getBotMessage('telegram_milestone', { lessonsCompleted }, filePath);
 }
 
 function readJsonFile(filePath, fallback) {
@@ -365,89 +364,97 @@ function snapshotTelegramLessonTask(lesson) {
   };
 }
 
-function taskFailureMessage() {
-  return 'ما قدرت أصحح إجابتك هسي بسبب مشكلة فنية. ما اتسجلت كغلط؛ أرسلها تاني بعد شوية.';
+function taskFailureMessage(filePath = BOT_MESSAGES_FILE) {
+  return getBotMessage('telegram_task_check_failure', {}, filePath);
 }
 
-function getNewStudentInstructions(users) {
+function getNewStudentInstructions(users, filePath = BOT_MESSAGES_FILE) {
   const mentions = users.map(user => ({
     name: getStudentName(user),
     user
   }));
-  const textPrefix = 'أهلاً ';
-  let text = textPrefix;
+  const studentNames = mentions.map(mention => mention.name).join('، ');
+  const marker = `__TELEGRAM_STUDENT_NAMES_${randomUUID()}__`;
+  const textWithMarkers = getBotMessage(
+    mentions.length > 1
+      ? 'telegram_new_students_onboarding'
+      : 'telegram_new_student_onboarding',
+    { studentNames: marker },
+    filePath
+  );
+  const mentionOffsets = [];
+  let markerOffset = textWithMarkers.indexOf(marker);
+  while (markerOffset !== -1) {
+    mentionOffsets.push(markerOffset);
+    markerOffset = textWithMarkers.indexOf(marker, markerOffset + marker.length);
+  }
+  const text = textWithMarkers.split(marker).join(studentNames);
   const entities = [];
-  mentions.forEach((mention, index) => {
-    if (index > 0) text += '، ';
-    const offset = text.length;
-    text += mention.name;
-    entities.push({
-      type: 'text_mention',
-      offset,
-      length: mention.name.length,
-      user: mention.user
-    });
-  });
-  const plural = mentions.length > 1;
-  text += ` 👋\n\nعشان ${plural ? 'تبدأوا' : 'تبدأ'} الدروس:
-١. ${plural ? 'أمشوا' : 'أمشي'} للخاص مع @eSchoolsdBot و${plural ? 'دوسوا' : 'دوس'} على زر Start.
-٢. بعد ما ${plural ? 'تدوسوا' : 'تدوس'} على Start، ${plural ? 'اكتبوا' : 'اكتب'} /lesson في قروب الدروس، وحتجي${plural ? 'كم' : 'ك'} خيارات المسارات في الخاص. وبرضو ممكن ${plural ? 'تختاروا' : 'تختار'} طوالي من الخاص:
-• /spine لدروس SPINE.
-• /grammar لدروس القواعد.
-• /literature لفصول Treasure Island.
-الدروس كلها حتجي${plural ? 'كم' : 'ك'} في الخاص.`;
+  for (const mentionOffset of mentionOffsets) {
+    let offset = mentionOffset;
+    for (let index = 0; index < mentions.length; index += 1) {
+      const mention = mentions[index];
+      entities.push({
+        type: 'text_mention',
+        offset,
+        length: mention.name.length,
+        user: mention.user
+      });
+      offset += mention.name.length + (index < mentions.length - 1 ? '، '.length : 0);
+    }
+  }
   for (const command of ['/spine', '/grammar', '/literature']) {
-    entities.push({
-      type: 'code',
-      offset: text.indexOf(command),
-      length: command.length
-    });
+    const offset = text.indexOf(command);
+    if (offset >= 0) {
+      entities.push({
+        type: 'code',
+        offset,
+        length: command.length
+      });
+    }
   }
   return { text, entities };
 }
 
-function getTelegramCourseSelectionMessage() {
-  return `أهلين بيك 😍 اتسجلت معانا خلاص.
-
-اختار المسار البتبدأ بيه بإرسال واحد من الأوامر دي:
-• /spine لدروس SPINE.
-• /grammar لدروس القواعد.
-• /literature لفصول Treasure Island.
-
-لو عندك تقدم سابق، حتواصل من الدرس الجاي.
-في قروب الدروس أرسل /lesson عشان أرسل ليك خيارات المسارات في الخاص. لإرسال درس القواعد مباشرة، أرسل /grammar هنا.
-لما تجاوب تمرين الحصة كامل وكل إجاباتك تكون صحيحة، حنحتفل بيك في القروب.
-
-للمساعدة رسل /help
-
-أو راسل مستر مازن هنا
-@eschoolsd`;
+function getTelegramCourseSelectionMessage(filePath = BOT_MESSAGES_FILE) {
+  return getBotMessage('telegram_course_selection', {}, filePath);
 }
 
-function getTelegramStudentHelpMessage() {
-  return `مساعدة استخدام بوت الدروس 📚
+function getTelegramStudentHelpMessage(filePath = BOT_MESSAGES_FILE) {
+  return getBotMessage('telegram_help', {}, filePath);
+}
 
-• أول مرة: افتح المحادثة الخاصة مع @eSchoolsdBot واضغط Start.
+function getPendingQuestionDetails(taskMessage, questionNumbers) {
+  if (questionNumbers.length !== 1) {
+    return `الأسئلة الباقية: ${questionNumbers.join('، ')}`;
+  }
 
-• في قروب الدروس أرسل /lesson عشان توصلك خيارات المسارات في الخاص. اختار المسار بإرسال الأمر في الخاص: /grammar للقواعد، /spine لدروس SPINE، أو /literature لفصول Treasure Island.
+  const questionNumber = questionNumbers[0];
+  const lines = String(taskMessage || '').split(/\r?\n/);
+  const questionPattern = /^\s*(\d{1,3})\s*[.)/:=-]\s*(.*?)\s*$/;
+  const questionIndex = lines.findIndex(line => {
+    const match = questionPattern.exec(line);
+    return match && Number(match[1]) === questionNumber;
+  });
+  if (questionIndex === -1) return `السؤال ${questionNumber}`;
 
-• أرسل إجابات التمرين كنص في الخاص. لو في إجابات محتاجة تصحيح، حأحدد أرقام الأسئلة البتحتاج تعيدها.
+  const prompt = [questionPattern.exec(lines[questionIndex])[2]];
+  for (let index = questionIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index].trim();
+    if (!line || questionPattern.test(lines[index])) break;
+    prompt.push(line);
+  }
+  const questionText = prompt.join(' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+  return questionText
+    ? `السؤال ${questionNumber}: «${questionText}»`
+    : `السؤال ${questionNumber}`;
+}
 
-• تقدر تبدّل المسار في أي وقت. تقدمك في التمرين الحالي محفوظ، ولما ترجع للمسار حتواصل من نفس الدرس.
-
-• لو الدرس الحالي ما وصلك، أرسل /repeat لإعادة إرساله. اختيار مسار عندك فيه تمرين منتظر ما حيرسل نفس الدرس مرة تانية.
-
-• أرسل /previous للرجوع للحصة السابقة، أو /next للانتقال للحصة الجاية. الحصص التي تستلمها تُحفظ في سجل دروسك.
-
-• أرسل /payment لمعرفة حالة الدفع، أو /paid لإرسال بلاغ للمراجعة. أرسل صورة الإيصال في الخاص.
-
-• في الخاص أرسل /goal لاختيار هدف أسبوعي من 1 إلى 7 حصص. حأرسل ليك ملخصًا كل يوم اثنين الساعة 6 مساءً بتوقيت السودان، وتقدر توقفه بـ /goal_off.
-
-• في الخاص أرسل /reminder 18:30 لاختيار زمن تذكير يومي اختياري (بتوقيت السودان)، أو /reminder_off لإيقافه. تذكير التمرين بعد 8 ساعات يظل منفصلًا.
-
-• لما تجاوب تمرين الحصة كامل وكل إجاباتك تكون صحيحة، حنحتفل بيك في القروب.
-
-• أرسل /help في أي وقت لعرض المساعدة تاني.`;
+function getPendingAnswerInstruction(questionNumbers) {
+  if (questionNumbers.length === 1) {
+    return `أرسل الإجابة بس، أو اكتبها بالشكل: ${questionNumbers[0]}. إجابتك.`;
+  }
+  return `أرسل إجابات الأسئلة دي بس مع أرقامها، مثلاً: ${questionNumbers[0]}. إجابتك.`;
 }
 
 function isPrivateChatUnavailable(error) {
@@ -679,6 +686,8 @@ export class TelegramLessonAgent {
     evaluateTask = evaluateStudentTask,
     videoPathResolver = resolveLessonVideoPath,
     progressFile = DEFAULT_PROGRESS_FILE,
+    botMessagesFile = BOT_MESSAGES_FILE,
+    botMessageSendCountsFile = BOT_MESSAGE_SEND_COUNTS_FILE,
     lessonCampaignRequestsFile = TELEGRAM_LESSON_CAMPAIGN_REQUESTS_FILE,
     lessonCampaignStateFile = TELEGRAM_LESSON_CAMPAIGN_STATE_FILE,
     lessonCampaignSchedulesFile = TELEGRAM_LESSON_CAMPAIGN_SCHEDULES_FILE,
@@ -703,12 +712,13 @@ export class TelegramLessonAgent {
         lessonCampaignSendIntervalMs < 0) {
       throw new Error('Telegram lesson campaign pacing must be a non-negative whole number of milliseconds.');
     }
-    this.bot = bot;
     this.groupId = groupId ? String(groupId).trim() : '';
     this.lessonManager = lessonManagerInstance;
     this.evaluateTask = evaluateTask;
     this.videoPathResolver = videoPathResolver;
     this.progressFile = progressFile;
+    this.botMessagesFile = botMessagesFile;
+    this.botMessageSendCountsFile = botMessageSendCountsFile;
     this.lessonCampaignRequestsFile = lessonCampaignRequestsFile;
     this.lessonCampaignStateFile = lessonCampaignStateFile;
     this.lessonCampaignSchedulesFile = lessonCampaignSchedulesFile;
@@ -736,6 +746,29 @@ export class TelegramLessonAgent {
     this.motivationTimeZone = motivationTimeZone;
     this.studentGenderStore = studentGenderStore;
     this.logger = logger;
+    this.bot = new Proxy(bot, {
+      get: (target, property) => {
+        const method = target[property];
+        if (property === 'sendMessage' && typeof method === 'function') {
+          return async (...args) => {
+            const result = await Reflect.apply(method, target, args);
+            try {
+              recordBotMessageSent(
+                args[1],
+                this.botMessagesFile,
+                this.botMessageSendCountsFile
+              );
+            } catch (error) {
+              this.logger.error(
+                `[Telegram] Could not record bot message send count: ${error.message}`
+              );
+            }
+            return result;
+          };
+        }
+        return typeof method === 'function' ? method.bind(target) : method;
+      }
+    });
     this.processingLessonSkips = false;
     this.lastScoreMessageSentAt = 0;
     this.processingAnswerReminders = false;
@@ -777,9 +810,20 @@ export class TelegramLessonAgent {
         knownNameGenders
       ).value;
       const personalizedText = personalizeTelegramMessage(text, gender);
+      const [replyToMessageId, entities, ...remainingArgs] = args;
+      const personalizedArgs = Array.isArray(entities) && personalizedText !== text
+        ? [
+            replyToMessageId,
+            entities.map(entity => ({
+              ...entity,
+              offset: personalizeTelegramMessage(text.slice(0, entity.offset), gender).length
+            })),
+            ...remainingArgs
+          ]
+        : args;
       let result;
       try {
-        result = await sendMessage(chatId, personalizedText, ...args);
+        result = await sendMessage(chatId, personalizedText, ...personalizedArgs);
       } catch (error) {
         if (isTelegramBotBlockedError(error)) {
           markTelegramPrivateChatBlocked(chatId, this.blockedRecipientsFile);
@@ -920,7 +964,8 @@ export class TelegramLessonAgent {
       if (studentsToWelcome.length) {
         reportProgress(`Onboarding ${studentsToWelcome.length} new student${studentsToWelcome.length === 1 ? '' : 's'}`);
         const instructions = getNewStudentInstructions(
-          studentsToWelcome.map(({ user }) => user)
+          studentsToWelcome.map(({ user }) => user),
+          this.botMessagesFile
         );
         try {
           await this.bot.sendMessage(
@@ -1005,7 +1050,7 @@ export class TelegramLessonAgent {
       if (Array.isArray(message.photo) && message.photo.length) {
         await this.sendPrivateNotice(
           studentKey,
-          'عشان خصوصيتك، أرسل إيصال الدفع في الخاص. افتح المحادثة الخاصة معاي واضغط Start، وبعدها أرسل صورة الإيصال.'
+          getBotMessage('telegram_group_receipt_private', {}, this.botMessagesFile)
         );
         return;
       }
@@ -1014,15 +1059,22 @@ export class TelegramLessonAgent {
     }
 
     if (isHelpCommand(text)) {
-      await this.bot.sendMessage(chatId, getTelegramStudentHelpMessage(), message.message_id);
+      await this.bot.sendMessage(
+        chatId,
+        getTelegramStudentHelpMessage(this.botMessagesFile),
+        message.message_id
+      );
       return;
     }
 
     if (isTelegramPaymentQuestion(text)) {
       if (this.progress[studentKey]?.telegramPrivateChatId) {
-        await this.sendPrivateNotice(studentKey, STUDENT_PAYMENT_INFORMATION_MESSAGE);
+        await this.sendPrivateNotice(
+          studentKey,
+          getBotMessage('telegram_payment_information', {}, this.botMessagesFile)
+        );
       } else {
-        const instructions = getNewStudentInstructions([message.from]);
+        const instructions = getNewStudentInstructions([message.from], this.botMessagesFile);
         await this.bot.sendMessage(
           chatId,
           instructions.text,
@@ -1040,7 +1092,7 @@ export class TelegramLessonAgent {
         if (!lessonStartedAt) {
           await this.sendPrivateNotice(
             studentKey,
-            'فترة الاشتراك بتبدأ من يوم استلام أول درس. حتقدر تتابع حالة الدفع بعد ما يبدأ الدرس.'
+            getBotMessage('telegram_payment_not_started', {}, this.botMessagesFile)
           );
           return;
         }
@@ -1068,7 +1120,7 @@ export class TelegramLessonAgent {
         if (!lessonStartedAt) {
           await this.sendPrivateNotice(
             studentKey,
-            'فترة الاشتراك بتبدأ من يوم استلام أول درس. أرسل /paid بعد ما يبدأ الدرس.'
+            getBotMessage('telegram_paid_before_first_lesson', {}, this.botMessagesFile)
           );
           return;
         }
@@ -1079,8 +1131,8 @@ export class TelegramLessonAgent {
         await this.sendPrivateNotice(
           studentKey,
           payment.status === 'paid'
-            ? 'دفعك للفترة الحالية متأكد من قبل. حفظت البلاغ الجديد للرجوع ليه.'
-            : 'وصل إشعار الدفع للمراجعة، حنراجعه وبأكد ليك. موفق يا رب! أرسل /payment في الخاص عشان تعرف حالة الدفع.'
+            ? getBotMessage('telegram_paid_before', {}, this.botMessagesFile)
+            : `${getBotMessage('telegram_payment_claim_received', {}, this.botMessagesFile)} أرسل /payment في الخاص عشان تعرف حالة الدفع.`
         );
         this.logger.info(`[Telegram] Recorded a payment claim for ${studentKey} as ${payment.status}.`);
       });
@@ -1105,7 +1157,7 @@ export class TelegramLessonAgent {
           if (resent) {
             await this.bot.sendMessage(
               chatId,
-              'تمام، أعدت إرسال الدرس في الخاص.',
+              getBotMessage('telegram_repeat_sent', {}, this.botMessagesFile),
               message.message_id
             );
           }
@@ -1121,7 +1173,7 @@ export class TelegramLessonAgent {
           }
           await this.bot.sendMessage(
             chatId,
-            'ما قدرت أعيد إرسال الدرس في الخاص هسي. جرّب /repeat بعد شوية.',
+            getBotMessage('telegram_repeat_send_failure_group', {}, this.botMessagesFile),
             message.message_id
           );
         }
@@ -1144,7 +1196,7 @@ export class TelegramLessonAgent {
             Date.now() - lastMenuAt < TELEGRAM_COURSE_MENU_COOLDOWN_MS) {
           await this.bot.sendMessage(
             chatId,
-            'خيارات المسارات اتبعت ليك في الخاص قبل شوية. راجع المحادثة هناك.',
+            getBotMessage('telegram_course_menu_cooldown', {}, this.botMessagesFile),
             message.message_id
           );
           return;
@@ -1156,7 +1208,7 @@ export class TelegramLessonAgent {
           reportProgress('Sending private course options');
           await this.bot.sendMessage(
             privateChatId,
-            getTelegramCourseSelectionMessage()
+            getTelegramCourseSelectionMessage(this.botMessagesFile)
           );
         } catch (error) {
           if (isPrivateChatUnavailable(error)) {
@@ -1171,7 +1223,7 @@ export class TelegramLessonAgent {
           );
           await this.bot.sendMessage(
             chatId,
-            'ما قدرت أرسل خيارات المسارات في الخاص هسي. جرّب /lesson بعد شوية.',
+            getBotMessage('telegram_course_menu_send_failure', {}, this.botMessagesFile),
             message.message_id
           );
           return;
@@ -1180,7 +1232,7 @@ export class TelegramLessonAgent {
         this.saveProgress();
         await this.bot.sendMessage(
           chatId,
-          'تمام، أرسلت ليك خيارات المسارات في الخاص. اختار المسار هناك.',
+          getBotMessage('telegram_course_menu_sent', {}, this.botMessagesFile),
           message.message_id
         );
       });
@@ -1207,7 +1259,7 @@ export class TelegramLessonAgent {
           if (delivered) {
             await this.bot.sendMessage(
               chatId,
-              'تمام، بعت ليك الدرس في الخاص. كل التوفيق يا رب!',
+              getBotMessage('telegram_track_lesson_sent', {}, this.botMessagesFile),
               message.message_id
             );
           }
@@ -1223,7 +1275,7 @@ export class TelegramLessonAgent {
           );
           await this.bot.sendMessage(
             chatId,
-            'ما قدرت أرسل الدرس في الخاص هسي. جرّب تاني بعد شوية.',
+            getBotMessage('telegram_track_lesson_send_failure', {}, this.botMessagesFile),
             message.message_id
           );
         }
@@ -1250,7 +1302,7 @@ export class TelegramLessonAgent {
             ['awaiting_task', 'awaiting_reattempt', 'awaiting_content'].includes(currentState.status)) {
           await this.bot.sendMessage(
             chatId,
-            'حسابك مسجل معانا وطلبك وصل قبل شوية. يرجى فتح الخاص مع @eSchoolsdBot واضغط Start لو لسه، وراجع آخر رسالة هناك.',
+            getBotMessage('telegram_lesson_request_cooldown', {}, this.botMessagesFile),
             message.message_id
           );
           return;
@@ -1270,11 +1322,11 @@ export class TelegramLessonAgent {
           this.saveProgress();
           await this.bot.sendMessage(
             privateChatId,
-            'عندك تمرين القواعد الحالي منتظر إجابتك. أرسل إجابتك، أو /repeat لو الدرس ما وصلك.'
+            getBotMessage('telegram_grammar_task_waiting_private', {}, this.botMessagesFile)
           );
           await this.bot.sendMessage(
             chatId,
-            'عندك تمرين قواعد منتظر في الخاص. أرسل إجابتك هناك، أو /repeat لو الدرس ما وصلك.',
+            getBotMessage('telegram_grammar_task_waiting_group', {}, this.botMessagesFile),
             message.message_id
           );
           return;
@@ -1291,7 +1343,7 @@ export class TelegramLessonAgent {
           this.saveProgress();
           await this.bot.sendMessage(
             chatId,
-            'تمام، رديت عليك في الخاص. راجع المحادثة هناك، كل التوفيق يا رب.',
+            getBotMessage('telegram_private_reply_sent', {}, this.botMessagesFile),
             message.message_id
           );
         } catch (error) {
@@ -1304,7 +1356,7 @@ export class TelegramLessonAgent {
           }
           await this.sendPrivateNotice(
             studentKey,
-            'واجهت مشكلة فنية في إرسال الدرس في الخاص. جرّب /lesson تاني بعد شوية.'
+            getBotMessage('telegram_lesson_private_send_failure', {}, this.botMessagesFile)
           );
         }
       });
@@ -1328,14 +1380,14 @@ export class TelegramLessonAgent {
     if (await this.isTaskSubmissionForStudent(studentKey, text, studentName)) {
       await this.sendPrivateNotice(
         studentKey,
-        'رسل لي الأجوبة في المحادثة الخاصة معاي.'
+        getBotMessage('telegram_group_answer_private', {}, this.botMessagesFile)
       );
     }
   }
 
   async sendPrivateStartInstructions(chatId, studentKey, message, reportProgress) {
     reportProgress?.('Sending private-chat setup instructions');
-    const instructions = getNewStudentInstructions([message.from]);
+    const instructions = getNewStudentInstructions([message.from], this.botMessagesFile);
     await this.bot.sendMessage(
       chatId,
       instructions.text,
@@ -1415,7 +1467,7 @@ export class TelegramLessonAgent {
     if (!state || !['awaiting_task', 'awaiting_reattempt'].includes(taskProgress?.status)) {
       await this.bot.sendMessage(
         chatId,
-        'ما عندك تمرين حالي لإعادة إرساله. أرسل /grammar أو /spine أو /literature لاختيار مسار.',
+        getBotMessage('telegram_repeat_no_active_task', {}, this.botMessagesFile),
         messageId
       );
       return false;
@@ -1432,7 +1484,7 @@ export class TelegramLessonAgent {
       if (!isReadyLesson(lesson)) {
         await this.bot.sendMessage(
           chatId,
-          'الدرس الحالي ما متوفر للإعادة هسي. أرسل /lesson بعد ما يجهز المحتوى.',
+          getBotMessage('telegram_repeat_grammar_unavailable', {}, this.botMessagesFile),
           messageId
         );
         return false;
@@ -1449,7 +1501,7 @@ export class TelegramLessonAgent {
     if (!isReadyLesson(lesson)) {
       await this.bot.sendMessage(
         chatId,
-        'الدرس الحالي ما متوفر للإعادة هسي. أرسل أمر المسار تاني بعد ما يجهز المحتوى.',
+        getBotMessage('telegram_repeat_track_unavailable', {}, this.botMessagesFile),
         messageId
       );
       return false;
@@ -1491,7 +1543,7 @@ export class TelegramLessonAgent {
         );
         await this.bot.sendMessage(
           chatId,
-          'الدرس السابق اتنقل لمسار تاني؛ ما حأصحح إجابته بمفتاح مختلف. حأبدأ المسار اللي اخترته هسي.'
+          getBotMessage('telegram_track_previous_changed', {}, this.botMessagesFile)
         );
       }
     }
@@ -1501,8 +1553,8 @@ export class TelegramLessonAgent {
       await this.bot.sendMessage(
         chatId,
         track === 'literature'
-          ? 'ما في فصول Treasure Island جاهزة هسي.'
-          : 'ما في دروس مستقلة جاهزة هسي.'
+          ? getBotMessage('telegram_track_no_literature_lessons', {}, this.botMessagesFile)
+          : getBotMessage('telegram_track_no_spine_lessons', {}, this.botMessagesFile)
       );
       return false;
     }
@@ -1518,7 +1570,9 @@ export class TelegramLessonAgent {
         this.saveProgress();
         await this.bot.sendMessage(
           chatId,
-          `عندك درس ${track === 'literature' ? 'الأدب' : 'SPINE'} الحالي منتظر إجابتك. أرسل إجابتك، أو /repeat لو الدرس ما وصلك.`
+          getBotMessage('telegram_track_task_waiting', {
+            trackTitle: track === 'literature' ? 'الأدب' : 'SPINE'
+          }, this.botMessagesFile)
         );
         return false;
       }
@@ -1532,8 +1586,8 @@ export class TelegramLessonAgent {
       await this.bot.sendMessage(
         chatId,
         track === 'literature'
-          ? 'أكملت كل فصول Treasure Island المتوفرة. برافو عليك!'
-          : 'أكملت كل دروس Spine المتوفرة. برافو عليك!'
+          ? getBotMessage('telegram_track_literature_complete', {}, this.botMessagesFile)
+          : getBotMessage('telegram_track_spine_complete', {}, this.botMessagesFile)
       );
       return false;
     }
@@ -1732,11 +1786,18 @@ export class TelegramLessonAgent {
     if (found) this.recordStudentCommand(found[0], text);
     if (found && text) this.recordTelegramChatMessage(found[0], 'student', text);
     if (isHelpCommand(text)) {
-      await this.bot.sendMessage(String(message.chat.id), getTelegramStudentHelpMessage(), message.message_id);
+      await this.bot.sendMessage(
+        String(message.chat.id),
+        getTelegramStudentHelpMessage(this.botMessagesFile),
+        message.message_id
+      );
       return;
     }
     if (isTelegramPaymentQuestion(text)) {
-      await this.bot.sendMessage(String(message.chat.id), STUDENT_PAYMENT_INFORMATION_MESSAGE);
+      await this.bot.sendMessage(
+        String(message.chat.id),
+        getBotMessage('telegram_payment_information', {}, this.botMessagesFile)
+      );
       return;
     }
     if (!found) {
@@ -1758,9 +1819,13 @@ export class TelegramLessonAgent {
       if (!isRegistrationOrSupportedCommand) return;
       await this.bot.sendMessage(
         String(message.chat.id),
-        text && (isLessonRequest(text) || ['literature', 'spine'].includes(getTelegramTrackCommand(text)))
-          ? 'حسابك ما اتربط بقروب الدروس لسه. أرسل /lesson مرة واحدة في القروب، وبعدها افتح الخاص واضغط Start. ما محتاج تكرر الأمر هنا.'
-          : 'حسابك ما اتربط بقروب الدروس لسه. أرسل /lesson في قروب الدروس، وبعدها افتح الخاص واضغط Start.'
+        getBotMessage(
+          text && (isLessonRequest(text) || ['literature', 'spine'].includes(getTelegramTrackCommand(text)))
+            ? 'telegram_private_account_link_here'
+            : 'telegram_private_account_not_linked',
+          {},
+          this.botMessagesFile
+        )
       );
       return;
     }
@@ -1789,9 +1854,11 @@ export class TelegramLessonAgent {
       this.saveProgress();
       await this.bot.sendMessage(
         String(message.chat.id),
-        announcementOptIn
-          ? 'تم تسجيل موافقتك على رسائل الإعلانات الخاصة. تقدر توقفها في أي وقت بإرسال /announcements_off.'
-          : 'تم إيقاف رسائل الإعلانات الخاصة. ما حنرسل ليك إعلانات تاني إلا لو فعلتها بإرسال /announcements_on.'
+        getBotMessage(
+          announcementOptIn ? 'telegram_announcement_opt_in' : 'telegram_announcement_opt_out',
+          {},
+          this.botMessagesFile
+        )
       );
       return;
     }
@@ -1799,7 +1866,7 @@ export class TelegramLessonAgent {
     if (celebrationOptIn !== null) {
       await this.bot.sendMessage(
         String(message.chat.id),
-        'الاحتفال باسمك في القروب بيحصل تلقائياً بعد ما تجاوب تمرين الحصة كامل وكل إجاباتك تكون صحيحة.'
+        getBotMessage('telegram_celebration_info', {}, this.botMessagesFile)
       );
       return;
     }
@@ -1818,7 +1885,7 @@ export class TelegramLessonAgent {
           );
           await this.bot.sendMessage(
             String(message.chat.id),
-            'ما قدرت أعيد إرسال الدرس هسي. جرّب /repeat بعد شوية.',
+            getBotMessage('telegram_repeat_send_failure_private', {}, this.botMessagesFile),
             message.message_id
           );
         }
@@ -1845,27 +1912,36 @@ export class TelegramLessonAgent {
       if (goalCommand.action === 'invalid') {
         await this.bot.sendMessage(
           String(message.chat.id),
-          'أرسل هدفك كعدد من 1 إلى 7، مثال: /goal 3. أرسل /goal_off لو داير توقف الملخص الأسبوعي.'
+          getBotMessage('telegram_goal_invalid', {}, this.botMessagesFile)
         );
       } else if (goalCommand.action === 'off') {
         delete state.weeklyLessonGoal;
         delete state.weeklyGoalMessageSentFor;
         this.saveProgress();
-        await this.bot.sendMessage(String(message.chat.id), 'تم إيقاف ملخص الهدف الأسبوعي. تقدر تختار هدف جديد في أي وقت بإرسال /goal 3.');
+        await this.bot.sendMessage(
+          String(message.chat.id),
+          getBotMessage('telegram_goal_off', {}, this.botMessagesFile)
+        );
       } else if (goalCommand.action === 'set') {
         state.weeklyLessonGoal = goalCommand.goal;
         this.saveProgress();
         await this.bot.sendMessage(
           String(message.chat.id),
-          `تم تسجيل هدفك: ${goalCommand.goal} ${goalCommand.goal === 1 ? 'حصة' : 'حصص'} في الأسبوع 🌟 حأرسل ليك ملخصًا لطيفًا كل يوم اثنين الساعة 6 مساءً بتوقيت السودان. غيّر الهدف بإرسال /goal 1 إلى /goal 7، أو أوقفه بـ /goal_off.`
+          getBotMessage('telegram_goal_set', {
+            goal: goalCommand.goal,
+            goalUnit: goalCommand.goal === 1 ? 'حصة' : 'حصص'
+          }, this.botMessagesFile)
         );
       } else {
         const currentGoal = state.weeklyLessonGoal;
         await this.bot.sendMessage(
           String(message.chat.id),
           Number.isInteger(currentGoal)
-            ? `هدفك الحالي ${currentGoal} ${currentGoal === 1 ? 'حصة' : 'حصص'} في الأسبوع. أرسل /goal 1 إلى /goal 7 لتغييره، أو /goal_off لإيقافه.`
-            : 'اختار هدفًا واقعيًا من 1 إلى 7 حصص في الأسبوع، مثال: /goal 3. حأرسل ليك ملخصًا كل يوم اثنين الساعة 6 مساءً بتوقيت السودان، وتقدر تغيّر الهدف أو توقفه في أي وقت.'
+            ? getBotMessage('telegram_goal_current', {
+                goal: currentGoal,
+                goalUnit: currentGoal === 1 ? 'حصة' : 'حصص'
+              }, this.botMessagesFile)
+            : getBotMessage('telegram_goal_not_set', {}, this.botMessagesFile)
         );
       }
       return;
@@ -1877,27 +1953,34 @@ export class TelegramLessonAgent {
       if (reminderCommand.action === 'invalid') {
         await this.bot.sendMessage(
           String(message.chat.id),
-          'اكتب الزمن بصيغة 24 ساعة، مثال: /reminder 18:30. أرسل /reminder_off لإيقاف التذكير.'
+          getBotMessage('telegram_reminder_invalid', {}, this.botMessagesFile)
         );
       } else if (reminderCommand.action === 'off') {
         delete state.dailyMotivationReminderTime;
         delete state.dailyMotivationReminderSentFor;
         this.saveProgress();
-        await this.bot.sendMessage(String(message.chat.id), 'تم إيقاف تذكير الحصة اليومي. تقدر تختار زمن جديد بإرسال /reminder 18:30.');
+        await this.bot.sendMessage(
+          String(message.chat.id),
+          getBotMessage('telegram_reminder_off', {}, this.botMessagesFile)
+        );
       } else if (reminderCommand.action === 'set') {
         state.dailyMotivationReminderTime = reminderCommand.time;
         delete state.dailyMotivationReminderSentFor;
         this.saveProgress();
         await this.bot.sendMessage(
           String(message.chat.id),
-          `تم ضبط تذكيرك اليومي على ${reminderCommand.time} بتوقيت السودان. حأذكرك بلطف لو عندك تمرين منتظر وما كنت نشطت اليوم. أرسل /reminder_off لإيقافه.`
+          getBotMessage('telegram_reminder_set', {
+            time: reminderCommand.time
+          }, this.botMessagesFile)
         );
       } else {
         await this.bot.sendMessage(
           String(message.chat.id),
           state.dailyMotivationReminderTime
-            ? `زمن تذكيرك اليومي ${state.dailyMotivationReminderTime} بتوقيت السودان. أرسل /reminder 18:30 لتغييره أو /reminder_off لإيقافه.`
-            : 'ما عندك تذكير يومي مفعّل. اختار زمنًا بصيغة 24 ساعة، مثال: /reminder 18:30.'
+            ? getBotMessage('telegram_reminder_current', {
+                time: state.dailyMotivationReminderTime
+              }, this.botMessagesFile)
+            : getBotMessage('telegram_reminder_not_set', {}, this.botMessagesFile)
         );
       }
       return;
@@ -1907,7 +1990,7 @@ export class TelegramLessonAgent {
       if (!lessonStartedAt) {
         await this.bot.sendMessage(
           String(message.chat.id),
-          'فترة الاشتراك بتبدأ من يوم استلام أول درس. حتقدر تتابع حالة الدفع بعد ما يبدأ الدرس.'
+          getBotMessage('telegram_payment_not_started', {}, this.botMessagesFile)
         );
         return;
       }
@@ -1940,7 +2023,7 @@ export class TelegramLessonAgent {
         this.recordStudentActivity(studentKey, state.telegramChatId, message.from);
         await this.bot.sendMessage(
           String(message.chat.id),
-          getTelegramCourseSelectionMessage()
+          getTelegramCourseSelectionMessage(this.botMessagesFile)
         );
       });
       return;
@@ -1951,7 +2034,7 @@ export class TelegramLessonAgent {
       if (!lessonStartedAt) {
         await this.bot.sendMessage(
           String(message.chat.id),
-          'فترة الاشتراك بتبدأ من يوم استلام أول درس. أرسل /paid بعد ما يبدأ الدرس.'
+          getBotMessage('telegram_paid_before_first_lesson', {}, this.botMessagesFile)
         );
         return;
       }
@@ -1962,8 +2045,8 @@ export class TelegramLessonAgent {
       await this.bot.sendMessage(
         String(message.chat.id),
         payment.status === 'paid'
-          ? 'دفعك للفترة الحالية متأكد من قبل. حفظت البلاغ الجديد للرجوع ليه.'
-          : 'وصل إشعار الدفع للمراجعة، حنراجعه وبأكد ليك. موفق يا رب!'
+          ? getBotMessage('telegram_paid_before', {}, this.botMessagesFile)
+          : getBotMessage('telegram_payment_claim_received', {}, this.botMessagesFile)
       );
       return;
     }
@@ -1987,7 +2070,9 @@ export class TelegramLessonAgent {
         if (!isReadyLesson(lesson)) {
           await this.bot.sendMessage(
             String(message.chat.id),
-            `ما لقيت الحصة رقم ${requestedLessonNumber} جاهزة. راجع رقم الحصة أو جرّب بعد ما يجهز التمرين والفيديو.`
+            getBotMessage('telegram_numbered_lesson_not_ready', {
+              lessonNumber: requestedLessonNumber
+            }, this.botMessagesFile)
           );
           return;
         }
@@ -2005,7 +2090,7 @@ export class TelegramLessonAgent {
           );
           await this.bot.sendMessage(
             String(message.chat.id),
-            'ما قدرت أرسل ليك الحصة هسي بسبب مشكلة فنية. جرّب بعد شوية.'
+            getBotMessage('telegram_numbered_lesson_send_failure', {}, this.botMessagesFile)
           );
         }
       });
@@ -2024,7 +2109,7 @@ export class TelegramLessonAgent {
           this.saveProgress();
           await this.bot.sendMessage(
             String(message.chat.id),
-            'عندك تمرين القواعد الحالي منتظر إجابتك. أرسل إجابتك، أو /repeat لو الدرس ما وصلك.'
+            getBotMessage('telegram_grammar_task_waiting_private', {}, this.botMessagesFile)
           );
           return;
         }
@@ -2047,7 +2132,7 @@ export class TelegramLessonAgent {
             String(message.chat.id),
             isPrivateChatUnavailable(error)
               ? 'ما قدرت أرسل ليك رسالة. أرسل /start في المحادثة الخاصة وبعدها جرّب /lesson.'
-              : 'واجهت مشكلة فنية في إرسال الدرس. جرّب /lesson تاني بعد شوية.'
+              : getBotMessage('telegram_lesson_private_send_failure', {}, this.botMessagesFile)
           );
         }
       });
@@ -2059,7 +2144,7 @@ export class TelegramLessonAgent {
       if (!lessonStartedAt) {
         await this.bot.sendMessage(
           String(message.chat.id),
-          'فترة الاشتراك بتبدأ من يوم استلام أول درس؛ أرسل الإيصال بعد ما يبدأ الدرس.'
+          getBotMessage('telegram_receipt_before_first_lesson', {}, this.botMessagesFile)
         );
         return;
       }
@@ -2080,7 +2165,7 @@ export class TelegramLessonAgent {
         if (!scan?.isPayment) {
           await this.bot.sendMessage(
             String(message.chat.id),
-            'ما قدرت أتعرف على الإيصال كدفع مكتمل. أرسل صورة واضحة للإيصال أو أرسل /paid عشان نراجع البلاغ يدوياً.'
+            getBotMessage('telegram_receipt_not_recognized', {}, this.botMessagesFile)
           );
           return;
         }
@@ -2093,7 +2178,7 @@ export class TelegramLessonAgent {
         receiptRecorded = true;
         await this.bot.sendMessage(
           String(message.chat.id),
-          'وصل إشعار الدفع للمراجعة، حنراجعه وبأكد ليك. موفق يا رب!'
+          getBotMessage('telegram_receipt_received', {}, this.botMessagesFile)
         );
       } catch (error) {
         if (receiptId && !receiptRecorded) {
@@ -2108,7 +2193,7 @@ export class TelegramLessonAgent {
         this.logger.error(`[Telegram] Could not review a private receipt for ${studentKey}: ${error.message}`);
         await this.bot.sendMessage(
           String(message.chat.id),
-          'ما قدرت أراجع الإيصال هسي، وما اتسجل الدفع كمدفوع. جرّب تاني بعد شوية أو أرسل /paid عشان نراجع البلاغ يدوياً.'
+          getBotMessage('telegram_receipt_review_failure', {}, this.botMessagesFile)
         );
       }
       return;
@@ -2136,7 +2221,7 @@ export class TelegramLessonAgent {
             !['awaiting_task', 'awaiting_reattempt'].includes(currentTaskState?.status)) {
           await this.bot.sendMessage(
             String(message.chat.id),
-            'الحصة اتغيرت قبل ما أراجع إجابتك. جاوب على تمرين آخر حصة وصلتك.'
+            getBotMessage('telegram_answer_lesson_changed', {}, this.botMessagesFile)
           );
           return;
         }
@@ -3440,7 +3525,10 @@ export class TelegramLessonAgent {
   async sendLessonCompletionMilestones(chatId, studentKey, state) {
     if ([3, 10, 20, 50].includes(state.lessonsCompleted)) {
       try {
-        await this.bot.sendMessage(chatId, getStudentMilestoneMessage(state.lessonsCompleted));
+        await this.bot.sendMessage(
+          chatId,
+          getStudentMilestoneMessage(state.lessonsCompleted, this.botMessagesFile)
+        );
       } catch (error) {
         this.logger.error(
           `[Telegram] Could not send a lesson milestone to ${studentKey}: ${error.message}`
@@ -3465,7 +3553,9 @@ export class TelegramLessonAgent {
       try {
         await this.bot.sendMessage(
           chatId,
-          `ما شاء الله، كملت 5 دروس بنجاح 😍 عشان تواصل معانا، ${STUDENT_PAYMENT_INFORMATION_MESSAGE}`
+          getBotMessage('telegram_five_lesson_payment_reminder', {
+            paymentInformation: STUDENT_PAYMENT_INFORMATION_MESSAGE
+          }, this.botMessagesFile)
         );
         const recorded = this.paymentLedger.completePaymentInformationDelivery(studentKey, {
           attemptId: attempt.attemptId,
@@ -3497,7 +3587,7 @@ export class TelegramLessonAgent {
     if (state?.telegramLessonCampaign && hasActiveTelegramTask(state)) {
       await this.bot.sendMessage(
         chatId,
-        'كمّل تمارين الحملة بالترتيب قبل التنقل بين الدروس.',
+        getBotMessage('telegram_navigation_campaign_block', {}, this.botMessagesFile),
         messageId
       );
       return;
@@ -3510,7 +3600,11 @@ export class TelegramLessonAgent {
         : null);
     const currentNumber = /^lesson_(\d+)$/.exec(currentLessonId || '');
     if (!currentNumber) {
-      await this.bot.sendMessage(chatId, 'أرسل /lesson أول عشان تبدأ سجل دروسك.', messageId);
+      await this.bot.sendMessage(
+        chatId,
+        getBotMessage('telegram_navigation_start_first', {}, this.botMessagesFile),
+        messageId
+      );
       return;
     }
 
@@ -3518,7 +3612,11 @@ export class TelegramLessonAgent {
     if (direction === 'previous') {
       const previous = this.lessonManager.getPreviousSequentialLesson(grade, currentLessonId);
       if (previous.status !== 'ready') {
-        await this.bot.sendMessage(chatId, 'ما في حصة سابقة جاهزة قبل الحصة الحالية.', messageId);
+        await this.bot.sendMessage(
+          chatId,
+          getBotMessage('telegram_navigation_previous_unavailable', {}, this.botMessagesFile),
+          messageId
+        );
         return;
       }
       lessonIndex = previous.lessonIndex;
@@ -3528,8 +3626,8 @@ export class TelegramLessonAgent {
         await this.bot.sendMessage(
           chatId,
           next.status === 'completed'
-            ? 'ما في حصة جاية متوفرة حالياً. كملت كل الدروس الجاهزة.'
-            : 'الحصة الجاية لسه ما جاهزة. حأرسلها ليك أول ما يجهز محتواها.',
+            ? getBotMessage('telegram_navigation_next_completed', {}, this.botMessagesFile)
+            : getBotMessage('telegram_navigation_next_not_ready', {}, this.botMessagesFile),
           messageId
         );
         return;
@@ -3539,7 +3637,11 @@ export class TelegramLessonAgent {
 
     const lesson = lessons[lessonIndex];
     if (!isReadyLesson(lesson)) {
-      await this.bot.sendMessage(chatId, 'الحصة المطلوبة ما جاهزة هسي. أرسل /lesson بعد ما يكتمل محتواها.', messageId);
+      await this.bot.sendMessage(
+        chatId,
+        getBotMessage('telegram_navigation_lesson_not_ready', {}, this.botMessagesFile),
+        messageId
+      );
       return;
     }
 
@@ -3551,7 +3653,11 @@ export class TelegramLessonAgent {
       this.logger.error(
         `[Telegram] Could not navigate to ${lesson.id} for ${studentKey}: ${error.message}`
       );
-      await this.bot.sendMessage(chatId, 'ما قدرت أرسل الحصة المطلوبة هسي. جرّب تاني بعد شوية.', messageId);
+      await this.bot.sendMessage(
+        chatId,
+        getBotMessage('telegram_navigation_send_failure', {}, this.botMessagesFile),
+        messageId
+      );
     }
   }
 
@@ -3857,56 +3963,8 @@ export class TelegramLessonAgent {
     }
   }
 
-  async processDueLessonAnswerReminders(now = Date.now()) {
-    if (this.processingAnswerReminders) return;
-    this.processingAnswerReminders = true;
-    try {
-      const reminders = getDueLessonAnswerReminders(this.progress, now);
-      for (const reminder of reminders) {
-        try {
-          await this.runStudentOperation(reminder.studentKey, async () => {
-            const currentReminder = getDueLessonAnswerReminders(this.progress, now)
-              .find(candidate => candidate.studentKey === reminder.studentKey);
-            if (!currentReminder) return;
-            const student = currentReminder.student;
-            const today = getStudentLocalDate(now, this.motivationTimeZone);
-            if (student.motivationMessageSentFor === today) {
-              markLessonAnswerReminderSuppressed(currentReminder);
-              this.saveProgress();
-              this.logger.info(
-                `[Telegram] Skipped a duplicate motivation reminder for ${currentReminder.studentKey}; one was already sent today.`
-              );
-              return;
-            }
-            const privateChatId = student.telegramPrivateChatId;
-            if (!privateChatId) {
-              if (student.privateReminderUnavailableForDeliveryAt !== currentReminder.deliveredAt) {
-                student.privateReminderUnavailableForDeliveryAt = currentReminder.deliveredAt;
-                this.saveProgress();
-                this.logger.info(
-                  `[Telegram] Holding the unanswered lesson reminder for ${currentReminder.studentKey} until they open the bot and send /start; reminders are private.`
-                );
-              }
-              return;
-            }
-            await this.bot.sendMessage(privateChatId, LESSON_ANSWER_REMINDER_MESSAGE);
-            markLessonAnswerReminderSent(currentReminder);
-            student.motivationMessageSentFor = today;
-            delete student.privateReminderUnavailableForDeliveryAt;
-            this.saveProgress();
-            this.logger.info(
-              `[Telegram] Sent an eight-hour unanswered lesson reminder privately to ${currentReminder.studentKey}.`
-            );
-          });
-        } catch (error) {
-          this.logger.error(
-            `[Telegram] Could not send an unanswered lesson reminder to ${reminder.studentKey}: ${error.message}`
-          );
-        }
-      }
-    } finally {
-      this.processingAnswerReminders = false;
-    }
+  async processDueLessonAnswerReminders() {
+    return;
   }
 
   async processDueStudentMotivationMessages(now = Date.now()) {
@@ -3924,7 +3982,18 @@ export class TelegramLessonAgent {
             if (student.weeklyGoalMessageSentFor === reminder.weekStart) return;
             await this.bot.sendMessage(
               student.telegramPrivateChatId,
-              formatWeeklyGoalMessage(reminder.completed, reminder.goal)
+              reminder.completed >= reminder.goal
+                ? getBotMessage('telegram_weekly_goal_met', {
+                    completed: reminder.completed,
+                    completedUnit: reminder.completed === 1 ? 'حصة' : 'حصص',
+                    goal: reminder.goal,
+                    goalUnit: reminder.goal === 1 ? 'حصة' : 'حصص'
+                  }, this.botMessagesFile)
+                : getBotMessage('telegram_weekly_goal_not_met', {
+                    completed: reminder.completed,
+                    goal: reminder.goal,
+                    goalUnit: reminder.goal === 1 ? 'حصة' : 'حصص'
+                  }, this.botMessagesFile)
             );
             student.weeklyGoalMessageSentFor = reminder.weekStart;
           } else {
@@ -3932,7 +4001,7 @@ export class TelegramLessonAgent {
                 student.weeklyGoalMessageSentFor === reminder.date) return;
             await this.bot.sendMessage(
               student.telegramPrivateChatId,
-              DAILY_MOTIVATION_REMINDER_MESSAGE
+              getBotMessage('telegram_daily_motivation_reminder', {}, this.botMessagesFile)
             );
             student.dailyMotivationReminderSentFor = reminder.date;
             student.motivationMessageSentFor = reminder.date;
@@ -4177,7 +4246,11 @@ export class TelegramLessonAgent {
       this.logger.error(`[Telegram] Could not grade a task for ${studentKey}: ${error.message}`);
       setCampaignTaskStatus('check_failed');
       this.saveProgress();
-      await this.bot.sendMessage(chatId, `${reviewPrefix}${taskFailureMessage()}`, messageId);
+      await this.bot.sendMessage(
+        chatId,
+        `${reviewPrefix}${taskFailureMessage(this.botMessagesFile)}`,
+        messageId
+      );
       return false;
     }
     if (!result.isTaskSubmission) {
@@ -4228,9 +4301,21 @@ export class TelegramLessonAgent {
       setCampaignTaskStatus('in_progress');
       this.markTelegramSubmissionChecked(state, track, lesson, submission);
       this.saveProgress();
+      const completedQuestionCount = new Set([
+        ...previouslyCorrect,
+        ...previouslyResolved
+      ]).size;
       await this.bot.sendMessage(
         chatId,
-        `${reviewPrefix}ما قدرت أحدد الإجابة من رسالتك. أرسل الإجابة بس؛ ما محتاج تعيد باقي الإجابات. ممكن تكتبها بدون رقم لو واضحة، أو أضف كلمة من السؤال لو في أكتر من سؤال باقي.`,
+        `${reviewPrefix}${getBotMessage('telegram_answer_not_identified', {
+          completed: completedQuestionCount,
+          total: lesson.answerKey.length,
+          questionDetails: getPendingQuestionDetails(
+            lesson.taskMessage,
+            pendingQuestionNumbers
+          ),
+          replyInstruction: getPendingAnswerInstruction(pendingQuestionNumbers)
+        }, this.botMessagesFile)}`,
         messageId
       );
       return false;
@@ -4351,14 +4436,18 @@ export class TelegramLessonAgent {
       const uncertaintyFeedback = uncertainQuestionNumbers.size
         ? ` إجابة السؤال ${[...uncertainQuestionNumbers].join('، ')} محتاجة مراجعة الأستاذ؛ ما اعتبرتها غلط. تقدر تضيف توضيح لو حابب.`
         : '';
-      const list = remainingQuestionNumbers.join('، ');
       const completedQuestionCount = new Set([
         ...taskProgress.correctQuestionNumbers,
         ...taskProgress.resolvedQuestionNumbers
       ]).size;
+      const questionDetails = getPendingQuestionDetails(
+        lesson.taskMessage,
+        remainingQuestionNumbers
+      );
+      const answerInstruction = getPendingAnswerInstruction(remainingQuestionNumbers);
       await this.bot.sendMessage(
         chatId,
-        `${reviewPrefix}${correctionFeedback}${correctionFeedback ? ' ' : ''}${spellingCorrectionFeedback}${spellingCorrectionFeedback ? ' ' : ''}تقدمك ${completedQuestionCount} من ${lesson.answerKey.length} أسئلة. حفظت الإجابات الصحيحة.${incorrectFeedback}${uncertaintyFeedback} الأسئلة المحتاجة تصحيح أو إجابة: ${list}. أرسل إجابات الأسئلة دي بس؛ ما محتاج تعيد الإجابات الصحيحة. ممكن ترسل التصحيح بدون رقم لو واضح من الإجابة.`,
+        `${reviewPrefix}${correctionFeedback}${correctionFeedback ? ' ' : ''}${spellingCorrectionFeedback}${spellingCorrectionFeedback ? ' ' : ''}تقدمك ${completedQuestionCount} من ${lesson.answerKey.length} أسئلة. حفظت الإجابات الصحيحة.${incorrectFeedback}${uncertaintyFeedback} الأسئلة المحتاجة تصحيح أو إجابة: ${remainingQuestionNumbers.join('، ')}. ${questionDetails} ${answerInstruction} ما محتاج تعيد الإجابات الصحيحة.`,
         messageId
       );
       return true;
@@ -4445,8 +4534,8 @@ export class TelegramLessonAgent {
         await this.bot.sendMessage(
           chatId,
           track === 'literature'
-            ? 'أكملت كل فصول Treasure Island المتوفرة. برافو عليك!'
-            : 'أكملت كل دروس Spine المتوفرة. برافو عليك!'
+            ? getBotMessage('telegram_track_literature_complete', {}, this.botMessagesFile)
+            : getBotMessage('telegram_track_spine_complete', {}, this.botMessagesFile)
         );
       }
       return true;
@@ -4557,18 +4646,6 @@ export async function startTelegramPolling({
     logger.error(`[Telegram] Lesson campaign queue processing failed: ${error.message}`));
   agent.processDueLessonCampaignSchedules?.().catch(error =>
     logger.error(`[Telegram] Recurring lesson campaign processing failed: ${error.message}`));
-  const answerReminderTimer = setInterval(() => {
-    agent.processDueLessonAnswerReminders?.().catch(error =>
-      logger.error(`[Telegram] Lesson answer reminder processing failed: ${error.message}`));
-  }, LESSON_ANSWER_REMINDER_CHECK_INTERVAL_MS);
-  agent.processDueLessonAnswerReminders?.().catch(error =>
-    logger.error(`[Telegram] Lesson answer reminder processing failed: ${error.message}`));
-  const motivationTimer = setInterval(() => {
-    agent.processDueStudentMotivationMessages?.().catch(error =>
-      logger.error(`[Telegram] Student motivation processing failed: ${error.message}`));
-  }, STUDENT_MOTIVATION_CHECK_INTERVAL_MS);
-  agent.processDueStudentMotivationMessages?.().catch(error =>
-    logger.error(`[Telegram] Student motivation processing failed: ${error.message}`));
   const mediaRetryTimer = setInterval(() => {
     agent.processPendingMediaRetries?.().catch(error =>
       logger.error(`[Telegram] Media retry processing failed: ${error.message}`));
@@ -4584,6 +4661,7 @@ export async function startTelegramPolling({
           await new Promise(resolve => setTimeout(resolve, 200));
           continue;
         }
+        let requeued = false;
         try {
           if (updateQueue.isTrackSelection(entry)) {
             await new Promise(resolve =>
@@ -4595,9 +4673,19 @@ export async function startTelegramPolling({
             detail => updateQueue.updateActiveDetails(entry, detail)
           );
         } catch (error) {
-          logger.error(`[Telegram] Could not process update ${entry.update.update_id}: ${error.message}`);
+          if (updateQueue.isTrackSelection(entry)) {
+            const retry = updateQueue.retryTrackCommand(entry);
+            requeued = retry.retried;
+            logger.error(
+              `[Telegram] Could not process lesson command update ${entry.update.update_id}` +
+              `${retry.retried ? `; retry ${retry.attempts} of 3 is queued` : ' after 3 attempts'}` +
+              `: ${error.message}`
+            );
+          } else {
+            logger.error(`[Telegram] Could not process update ${entry.update.update_id}: ${error.message}`);
+          }
         } finally {
-          updateQueue.finish(entry);
+          if (!requeued) updateQueue.finish(entry);
         }
       }
     } catch (error) {
@@ -4662,8 +4750,6 @@ export async function startTelegramPolling({
     clearInterval(lessonSkipTimer);
     clearInterval(lessonCampaignTimer);
     clearInterval(lessonCampaignScheduleTimer);
-    clearInterval(answerReminderTimer);
-    clearInterval(motivationTimer);
     clearInterval(mediaRetryTimer);
     clearInterval(idleRecoveryTimer);
     await Promise.all(updateWorkers);

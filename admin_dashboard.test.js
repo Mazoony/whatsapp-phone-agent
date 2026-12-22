@@ -43,6 +43,11 @@ import { personalizeTelegramMessage } from './telegram_student_gender.js';
 import { WhatsAppPresenceManager } from './whatsapp_presence.js';
 import { createScheduledLessonStore } from './scheduled_lessons.js';
 import { LessonSkipQueue } from './lesson_skip_queue.js';
+import {
+  getBotMessageSendCounts,
+  listBotMessages,
+  recordBotMessageSent
+} from './bot_messages.js';
 
 const testAuthManager = {
   status: () => ({ setupRequired: false, authenticated: true }),
@@ -101,6 +106,70 @@ test('dashboard serves its favicon as an SVG image', async t => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /^image\/svg\+xml/);
   assert.match(await response.text(), /<svg\b/);
+});
+
+test('dashboard reads and saves editable bot message templates', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-bot-messages-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const filePath = path.join(directory, 'bot_messages.json');
+  const countsFile = path.join(directory, 'bot_message_send_counts.json');
+  const server = createAdminDashboardServer({
+    botMessagesFile: filePath,
+    botMessageSendCountsFile: countsFile
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const response = await fetch(`${origin}/api/admin/bot-messages`);
+  assert.equal(response.status, 200);
+  const catalog = await response.json();
+  assert.ok(catalog.messages.length > 10);
+  assert.ok(catalog.messages.some(message => message.id === 'telegram_help'));
+  assert.equal(catalog.sendCounts.telegram_help, 0);
+
+  const editedMessages = listBotMessages(filePath).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_navigation_start_first'
+      ? 'Send /lesson to begin.'
+      : message.text
+  }));
+  const saveResponse = await fetch(`${origin}/api/admin/bot-messages`, {
+    method: 'PUT',
+    headers: {
+      Origin: origin,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ messages: editedMessages })
+  });
+  assert.equal(saveResponse.status, 200);
+  assert.equal(
+    (await saveResponse.json()).messages.find(message =>
+      message.id === 'telegram_navigation_start_first').text,
+    'Send /lesson to begin.'
+  );
+  assert.equal(fs.existsSync(filePath), true);
+  recordBotMessageSent('Send /lesson to begin.', filePath, countsFile);
+  recordBotMessageSent('Custom prefix: Send /lesson to begin. Custom suffix.', filePath, countsFile);
+  const refreshedResponse = await fetch(`${origin}/api/admin/bot-messages`);
+  assert.equal((await refreshedResponse.json()).sendCounts.telegram_navigation_start_first, 2);
+  assert.equal(getBotMessageSendCounts(countsFile).telegram_navigation_start_first, 2);
+
+  const invalidMessages = listBotMessages(filePath).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_track_task_waiting'
+      ? 'Your lesson is waiting for an answer.'
+      : message.text
+  }));
+  const invalidSaveResponse = await fetch(`${origin}/api/admin/bot-messages`, {
+    method: 'PUT',
+    headers: {
+      Origin: origin,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ messages: invalidMessages })
+  });
+  assert.equal(invalidSaveResponse.status, 400);
 });
 
 test('dashboard streams lesson video previews with byte ranges and media-folder confinement', async t => {

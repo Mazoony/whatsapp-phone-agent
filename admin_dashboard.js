@@ -189,6 +189,14 @@ import {
   sanitizeVideoFileName,
   deleteUnusedLessonVideo
 } from './curriculum_manager.js';
+import {
+  BOT_MESSAGES_FILE,
+  BOT_MESSAGE_SEND_COUNTS_FILE,
+  BotMessageValidationError,
+  getBotMessageSendCounts,
+  listBotMessages,
+  saveBotMessages
+} from './bot_messages.js';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HISTORY_FILE = path.join(ROOT_DIR, 'data', 'chat_history.json');
@@ -3846,6 +3854,8 @@ export function createAdminDashboardServer({
   telegramDashboardChatRepliesFile = TELEGRAM_DASHBOARD_CHAT_REPLIES_FILE,
   telegramStudentGenderFile = TELEGRAM_STUDENT_GENDER_FILE,
   paymentReceiptImageDirectory = PAYMENT_RECEIPT_IMAGE_DIRECTORY,
+  botMessagesFile = BOT_MESSAGES_FILE,
+  botMessageSendCountsFile = BOT_MESSAGE_SEND_COUNTS_FILE,
   historicalPaymentReceiptsFile = HISTORICAL_PAYMENT_RECEIPTS_FILE,
   telegramGroupId = process.env.TELEGRAM_GROUP_ID,
   telegramBlockedRecipientsFile = TELEGRAM_BLOCKED_RECIPIENTS_FILE,
@@ -4614,7 +4624,10 @@ export function createAdminDashboardServer({
     const latestTeacherReviewRequests = new Map();
     const latestReminderRequests = new Map();
     const latestScoreMessageRequests = new Map();
-    for (const request of lessonSkipQueues.Telegram.read()) {
+    for (const request of [
+      ...lessonSkipQueues.WhatsApp.read(),
+      ...lessonSkipQueues.Telegram.read()
+    ]) {
       if (request.requestType === 'send_lesson') {
         latestSendRequests.set(request.studentKey, request);
       } else if (request.requestType === 'regrade_task') {
@@ -4698,11 +4711,15 @@ export function createAdminDashboardServer({
             : null,
           availableLessons: getReadyTelegramLessons(student.grade, data.lessons),
           canSendReminder: Boolean(
-            !telegramBotBlocked &&
-            data.telegramProgress[student.jid]?.telegramPrivateChatId &&
-            ['awaiting_task', 'awaiting_reattempt'].includes(
-              data.telegramProgress[student.jid]?.status
-            )
+            (data.telegramProgress[student.jid]?.telegramPrivateChatId &&
+              !telegramBotBlocked &&
+              ['awaiting_task', 'awaiting_reattempt'].includes(
+                data.telegramProgress[student.jid]?.status
+              )) ||
+            (typeof data.progress?.[student.jid]?.status === 'string' &&
+              ['awaiting_task', 'awaiting_reattempt'].includes(
+                data.progress[student.jid].status
+              ))
           ),
           reminderRequest: reminderRequest?.currentLessonId === student.currentLessonId
             ? {
@@ -5248,6 +5265,48 @@ export function createAdminDashboardServer({
           (!isTrustedBridgeRequest && !isSameOriginLoopbackRequest(req)))) {
       sendJson(res, 403, {
         error: 'State-changing dashboard requests require a local admin session.'
+      });
+      return;
+    }
+
+    if (req.method === 'GET' &&
+        requestUrl.pathname === '/api/admin/bot-messages') {
+      try {
+          sendJson(res, 200, {
+            messages: listBotMessages(botMessagesFile),
+            sendCounts: getBotMessageSendCounts(botMessageSendCountsFile)
+          });
+      } catch (error) {
+        console.error('[Admin Dashboard] Could not read bot messages:', error.message);
+        sendJson(res, 500, { error: 'Could not read bot messages.' });
+      }
+      return;
+    }
+
+    if (req.method === 'PUT' &&
+        requestUrl.pathname === '/api/admin/bot-messages') {
+      readRequestBody(req).then(body => {
+        try {
+          const messages = saveBotMessages(body?.messages, botMessagesFile);
+          sendJson(res, 200, {
+            messages,
+            sendCounts: getBotMessageSendCounts(botMessageSendCountsFile)
+          });
+        } catch (error) {
+          if (error instanceof BotMessageValidationError) {
+            sendJson(res, 400, { error: error.message });
+            return;
+          }
+          console.error('[Admin Dashboard] Could not write bot messages:', error.message);
+          sendJson(res, 500, { error: 'Could not save bot messages.' });
+        }
+      }).catch(error => {
+        const invalidInput = error.message === 'Request body is too large.' ||
+          error.message === 'Request body must contain valid JSON.';
+        console.error('[Admin Dashboard] Could not save bot messages:', error.message);
+        sendJson(res, invalidInput ? 400 : 500, {
+          error: invalidInput ? error.message : 'Could not save bot messages.'
+        });
       });
       return;
     }
@@ -9442,37 +9501,68 @@ export function createAdminDashboardServer({
       }
       readRequestBody(req).then(body => {
         if (!body || typeof body.jid !== 'string' || typeof body.currentLessonId !== 'string') {
-          sendJson(res, 400, { error: 'A Telegram student and current lesson ID are required.' });
+          sendJson(res, 400, { error: 'A student and current lesson ID are required.' });
           return;
         }
         const telegramProgress = readJsonFileOr(telegramProgressFile, {});
-        const student = telegramProgress[body.jid];
-        if (!student || student.currentLessonId !== body.currentLessonId ||
-            !['awaiting_task', 'awaiting_reattempt'].includes(student.status)) {
-          sendJson(res, 409, { error: 'The student no longer has a pending exercise for this lesson.' });
-          return;
-        }
-        if (!student.telegramPrivateChatId) {
-          sendJson(res, 409, {
-            error: 'The student must start a private chat with the bot before receiving a reminder.'
+        const telegramStudent = telegramProgress[body.jid];
+        const whatsappProgress = readJsonFileOr(progressFile, {});
+        const whatsappStudent = whatsappProgress[body.jid];
+        if (telegramStudent) {
+          if (telegramStudent.currentLessonId !== body.currentLessonId ||
+            !['awaiting_task', 'awaiting_reattempt'].includes(telegramStudent.status)) {
+            sendJson(res, 409, { error: 'The student no longer has a pending exercise for this lesson.' });
+            return;
+          }
+          if (!telegramStudent.telegramPrivateChatId) {
+            sendJson(res, 409, {
+              error: 'The student must start a private chat with the bot before receiving a reminder.'
+            });
+            return;
+          }
+          if (typeof telegramStudent.telegramChatId === 'undefined' ||
+              typeof telegramStudent.telegramUserId === 'undefined' ||
+              body.jid !== `telegram:${telegramStudent.telegramChatId}:${telegramStudent.telegramUserId}`) {
+            sendJson(res, 409, { error: 'This Telegram student does not have a valid group identity.' });
+            return;
+          }
+          const { request, alreadyQueued, conflict } = lessonSkipQueues.Telegram.enqueue({
+            requestType: 'manual_reminder',
+            platform: 'Telegram',
+            studentKey: body.jid,
+            chatId: String(telegramStudent.telegramChatId),
+            userId: String(telegramStudent.telegramUserId),
+            gradeKey: telegramStudent.grade,
+            currentLessonId: telegramStudent.currentLessonId,
+            nextLessonId: telegramStudent.currentLessonId,
+            nextLessonTitle: 'Send private lesson reminder'
+          });
+          if (conflict) {
+            sendJson(res, 409, { error: 'Another lesson action or reminder is already queued for this student.' });
+            return;
+          }
+          if (!alreadyQueued) scheduleChange(path.basename(whatsappLessonSkipRequestsFile));
+          sendJson(res, 202, {
+            requestId: request.id,
+            status: request.status,
+            alreadyQueued
           });
           return;
         }
-        if (typeof student.telegramChatId === 'undefined' ||
-            typeof student.telegramUserId === 'undefined' ||
-            body.jid !== `telegram:${student.telegramChatId}:${student.telegramUserId}`) {
-          sendJson(res, 409, { error: 'This Telegram student does not have a valid group identity.' });
+        if (!whatsappStudent || whatsappStudent.currentLessonId !== body.currentLessonId ||
+            !['awaiting_task', 'awaiting_reattempt'].includes(whatsappStudent.status)) {
+          sendJson(res, 409, { error: 'The student no longer has a pending exercise for this lesson.' });
           return;
         }
-        const { request, alreadyQueued, conflict } = lessonSkipQueues.Telegram.enqueue({
+        const { request, alreadyQueued, conflict } = lessonSkipQueues.WhatsApp.enqueue({
           requestType: 'manual_reminder',
-          platform: 'Telegram',
+          platform: 'WhatsApp',
           studentKey: body.jid,
-          chatId: String(student.telegramChatId),
-          userId: String(student.telegramUserId),
-          gradeKey: student.grade,
-          currentLessonId: student.currentLessonId,
-          nextLessonId: student.currentLessonId,
+          jid: body.jid,
+          phoneJid: whatsappStudent.phoneJid,
+          gradeKey: whatsappStudent.grade,
+          currentLessonId: whatsappStudent.currentLessonId,
+          nextLessonId: whatsappStudent.currentLessonId,
           nextLessonTitle: 'Send private lesson reminder'
         });
         if (conflict) {
@@ -9486,7 +9576,7 @@ export function createAdminDashboardServer({
           alreadyQueued
         });
       }).catch(error => {
-        console.error('[Admin Dashboard] Could not queue a Telegram student reminder:', error.message);
+        console.error('[Admin Dashboard] Could not queue a student reminder:', error.message);
         const invalidInput = error.message === 'Request body is too large.' ||
           error.message === 'Request body must contain valid JSON.';
         sendJson(res, invalidInput ? 400 : 500, {

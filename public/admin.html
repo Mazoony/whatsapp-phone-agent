@@ -441,6 +441,32 @@
     .whatsapp-student-name:hover { text-decoration: underline; }
     .whatsapp-student-phone { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; direction: ltr; text-align: left; }
     .whatsapp-roster-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+    #section-bot-messages .section-heading { align-items: center; gap: 20px; margin-bottom: 20px; }
+    #section-bot-messages .section-heading h2 { font-size: 22px; letter-spacing: -.45px; }
+    #section-bot-messages .section-heading p { max-width: 760px; margin-top: 7px; font-size: 12px; line-height: 1.65; }
+    #section-bot-messages .section-heading p code { display: inline-block; margin: 0 2px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--green); font-size: 10px; }
+    #section-bot-messages .top-actions { flex: 0 0 auto; gap: 8px; }
+    #section-bot-messages > .panel { padding: clamp(14px, 2vw, 24px); border-radius: 16px; background: var(--paper); }
+    #bot-message-status { display: flex; min-height: 40px; align-items: center; margin: 0 0 18px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--canvas); font-size: 11px; line-height: 1.5; }
+    .bot-message-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 14px; }
+    .bot-message-card { display: grid; min-width: 0; align-content: start; gap: 11px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--canvas); transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease; }
+    .bot-message-card:hover { border-color: var(--green); box-shadow: 0 5px 16px rgba(30, 56, 44, .07); }
+    .bot-message-card label { display: grid; justify-items: start; gap: 6px; font-size: 13px; font-weight: 750; line-height: 1.4; }
+    .bot-message-card label small { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--paper); font-size: 10px; font-weight: 650; }
+    #section-bot-messages .bot-message-card textarea { display: block; width: 100%; min-height: 130px; resize: vertical; padding: 12px 13px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); font: 12px/1.75 ui-monospace, Consolas, monospace; transition: border-color .15s ease, box-shadow .15s ease; }
+    #section-bot-messages .bot-message-card textarea:hover { border-color: var(--green); }
+    #section-bot-messages .bot-message-card textarea:focus { border-color: var(--green); outline: 0; box-shadow: 0 0 0 3px var(--green-soft); }
+    .bot-message-placeholder-hint { padding-top: 1px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .bot-message-placeholder-hint small { color: inherit; }
+    .bot-message-placeholder-hint code { display: inline-block; margin: 2px 2px 0 0; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--green); background: var(--paper); font: 10px/1.4 ui-monospace, Consolas, monospace; }
+    @media (max-width: 700px) {
+      #section-bot-messages .section-heading { align-items: stretch; flex-direction: column; gap: 12px; }
+      #section-bot-messages .top-actions { width: 100%; }
+      #section-bot-messages .top-actions button { flex: 1; }
+      #section-bot-messages > .panel { padding: 13px; }
+      .bot-message-list { grid-template-columns: 1fr; gap: 10px; }
+      .bot-message-card { padding: 13px; }
+    }
     .whatsapp-roster-pagination span { color: var(--muted); font-size: 11px; }
     @media (max-width: 900px) { .whatsapp-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .whatsapp-overview-columns { grid-template-columns: 1fr; } .whatsapp-learner-link-form { grid-template-columns: 1fr; } }
     @media (max-width: 520px) { .whatsapp-overview-grid { gap: 8px; } .whatsapp-activity-chart { gap: 4px; } }
@@ -4440,6 +4466,23 @@
         </article>
       </section>
 
+      <section class="section" id="section-bot-messages" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>Bot messages</h2>
+            <p>Edit reusable Telegram replies and course messages. Counts show successful sends since tracking began. Changes apply when the bot sends that message next. Keep placeholders such as <code>{{trackTitle}}</code> and <code>{{lessonsCompleted}}</code> intact.</p>
+          </div>
+          <div class="top-actions">
+            <button class="pagination button" id="refresh-bot-messages" type="button">Reload</button>
+            <button class="primary-button" id="save-bot-messages" type="button">Save changes</button>
+          </div>
+        </div>
+        <div class="panel">
+          <p class="field-hint" id="bot-message-status" role="status" aria-live="polite">Loading bot messages…</p>
+          <div class="bot-message-list" id="bot-message-list"></div>
+        </div>
+      </section>
+
       <section class="section" id="section-curriculum">
         <div class="section-heading">
           <div>
@@ -4860,6 +4903,8 @@
     let selectedJids = new Set();
     let showingEligibleOnly = true;
     let selectedJid = '';
+    let botMessages = [];
+    let botMessageSendCounts = {};
     let lessonVideoPreviewUrl = null;
     let activityDays = 30;
     let activityWindowEndDate = null;
@@ -4978,6 +5023,7 @@
       { key: 'student-chat', label: 'Students chat', href: '#section-student-chat', icon: 'ListChecks', badge: 'student-chat', group: 'main' },
       { key: 'telegram-broadcast', label: 'Telegram announcements', href: '#section-telegram-broadcast', icon: 'Mail', badge: null, group: 'secondary' },
       { key: 'telegram-lesson-campaigns', label: 'Lesson campaigns', href: '#section-telegram-lesson-campaigns', icon: 'ListChecks', badge: null, group: 'secondary' },
+      { key: 'bot-messages', label: 'Bot messages', href: '#section-bot-messages', icon: 'Mail', badge: null, group: 'secondary' },
       { key: 'curriculum', label: 'Lessons & curriculum', href: '#section-curriculum', icon: 'Library', badge: null, group: 'secondary' },
       { key: 'payment-ledger', label: 'Payment ledger', href: '#section-payment-ledger', icon: 'CircleDollarSign', badge: 'payment-ledger', group: 'secondary' }
     ];
@@ -10360,9 +10406,9 @@
         const isSendingReminder = ['queued', 'processing'].includes(reminderRequest?.status);
         const reminderNote = isSendingReminder || ['failed', 'sent'].includes(reminderRequest?.status)
           ? ''
-          : 'Sends the standard lesson reminder privately.';
+          : 'Automatic reminders are paused. Send the standard lesson reminder privately now.';
         actions.push(`<div class="student-profile-action">
-          <button type="button" data-profile-action="remind" ${isSendingReminder ? 'disabled' : ''}>${isSendingReminder ? 'Reminder queued…' : reminderRequest?.status === 'failed' ? 'Retry reminder' : 'Send reminder'}</button>
+          <button type="button" data-profile-action="remind" ${isSendingReminder ? 'disabled' : ''}>${isSendingReminder ? 'Reminder queued…' : reminderRequest?.status === 'failed' ? 'Retry reminder' : 'Send reminder now'}</button>
           ${renderStudentActionProgress(reminderRequest, 'reminder')}
           ${reminderNote ? `<small class="student-profile-note">${escapeHtml(reminderNote)}</small>` : ''}
         </div>`);
@@ -14463,6 +14509,72 @@
       }, 100);
     }
 
+    function renderBotMessages() {
+      $('#bot-message-list').innerHTML = botMessages.map(message => {
+        const placeholders = message.placeholders.length
+          ? `<small>Required: ${message.placeholders.map(name =>
+              `<code>{{${escapeHtml(name)}}}</code>`).join(', ')}</small>`
+          : '';
+        return `
+          <article class="bot-message-card">
+            <label for="bot-message-${escapeHtml(message.id)}">
+              <span>${escapeHtml(message.label)}</span>
+              <small>${escapeHtml(message.category)}</small>
+              <small>Sent ${(botMessageSendCounts[message.id] || 0).toLocaleString()} ${(botMessageSendCounts[message.id] || 0) === 1 ? 'time' : 'times'}</small>
+            </label>
+            <textarea id="bot-message-${escapeHtml(message.id)}"
+              data-bot-message-id="${escapeHtml(message.id)}"
+              maxlength="4096" rows="5">${escapeHtml(message.text)}</textarea>
+            ${placeholders ? `<div class="bot-message-placeholder-hint">${placeholders}</div>` : ''}
+          </article>`;
+      }).join('');
+    }
+
+    async function loadBotMessages() {
+      $('#bot-message-status').textContent = 'Loading bot messages…';
+      try {
+        const result = await api('/api/admin/bot-messages', {
+          skipDashboardCache: true,
+          forceDashboardRefresh: true
+        });
+        botMessages = result.messages;
+        botMessageSendCounts = result.sendCounts || {};
+        renderBotMessages();
+        $('#bot-message-status').textContent =
+          `${botMessages.length} editable Telegram message templates. Send counts include successful sends since tracking began; earlier sends are not included.`;
+      } catch (error) {
+        $('#bot-message-status').textContent = `Could not load messages: ${error.message}`;
+        showError(`Could not load bot messages: ${error.message}`);
+      }
+    }
+
+    async function saveBotMessages() {
+      const button = $('#save-bot-messages');
+      const status = $('#bot-message-status');
+      button.disabled = true;
+      status.textContent = 'Saving message changes…';
+      try {
+        const messages = botMessages.map(message => ({
+          id: message.id,
+          text: $(`[data-bot-message-id="${message.id}"]`).value
+        }));
+        const result = await api('/api/admin/bot-messages', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages })
+        });
+        botMessages = result.messages;
+        botMessageSendCounts = result.sendCounts || botMessageSendCounts;
+        renderBotMessages();
+        status.textContent = 'Changes saved. The bot will use them in its next matching replies.';
+      } catch (error) {
+        status.textContent = `Could not save changes: ${error.message}`;
+        showError(`Could not save bot messages: ${error.message}`);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function setActiveWorkspace(workspace) {
       const isWhatsapp = workspace === 'whatsapp';
       document.body.classList.toggle('telegram-only', !isWhatsapp);
@@ -14504,6 +14616,7 @@
       if (name === 'curriculum') {
         loadCurriculumOverview().catch(error => showError(`Could not load curriculum: ${error.message}`));
       }
+      if (name === 'bot-messages') loadBotMessages();
       if (name === 'payment-calendar') {
         loadPaymentCalendar().catch(error => showError(`Could not load payment calendar: ${error.message}`));
       }
@@ -14513,7 +14626,7 @@
       if (name === 'scheduled-lessons') {
         loadScheduledLessons().catch(error => showError(`Could not load scheduled lessons: ${error.message}`));
       }
-      if (name === 'lesson-campaigns') {
+      if (name ===             'lesson-campaigns') {
         Promise.all([loadLessonCampaignOptions(), loadLessonCampaignJobs()])
           .catch(error => showError(`Could not load lesson campaigns: ${error.message}`));
       }
@@ -14554,6 +14667,7 @@
         'score-distribution': ['Exercise score distribution', 'See students grouped by their cumulative exercise score.'],
         'student-chat': ['Students chat', 'View and reply to Telegram students’ private chats.'],
         'telegram-broadcast': ['Telegram announcements', 'Send private announcements to lesson learners.'],
+        'bot-messages': ['Bot messages', 'Edit the reusable Telegram replies sent by the bot.'],
         'payment-ledger': ['Payment ledger', 'Review student payment claims and confirm the current 30-day period.'],
         'payment-calendar': ['Payment calendar', 'Review historical payment dates and collected amounts.'],
         'scheduled-lessons': ['Scheduled WhatsApp lessons', 'Create and manage one-time WhatsApp lesson deliveries. Times use Sudan time.'],
@@ -15232,6 +15346,8 @@
         }
       });
     });
+    $('#refresh-bot-messages').addEventListener('click', loadBotMessages);
+    $('#save-bot-messages').addEventListener('click', saveBotMessages);
     document.querySelectorAll('[data-workspace]').forEach(button => {
       button.addEventListener('click', () => {
         activateSection(button.dataset.workspace === 'whatsapp' ? 'whatsapp' : lastTelegramSection);

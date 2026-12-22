@@ -29,6 +29,11 @@ import { personalizeTelegramMessage } from './telegram_student_gender.js';
 import { getStudentLocalDate } from './student_motivation.js';
 import { LESSON_ANSWER_REMINDER_MESSAGE } from './lesson_answer_reminders.js';
 import { evaluateStudentTask } from './task_evaluator.js';
+import {
+  getBotMessageSendCounts,
+  listBotMessages,
+  saveBotMessages
+} from './bot_messages.js';
 
 function makeTemporaryDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-agent-test-'));
@@ -42,6 +47,7 @@ function createFixture(t, {
   evaluateTask,
   classGroups,
   blockedRecipientsFile,
+  botMessageSendCountsFile,
   privateChatStarted = true
 } = {}) {
   const directory = makeTemporaryDirectory();
@@ -95,6 +101,8 @@ function createFixture(t, {
   const paymentReceiptImageDirectory = path.join(directory, 'payment_receipts');
   const mediaActivityFile = path.join(directory, 'telegram_agent_media_activity.json');
   const mediaRetryRequestsFile = path.join(directory, 'telegram_agent_media_retry_requests.json');
+  const resolvedBotMessageSendCountsFile = botMessageSendCountsFile ||
+    path.join(directory, 'bot_message_send_counts.json');
   const resolvedBlockedRecipientsFile = blockedRecipientsFile ||
     path.join(directory, 'telegram_blocked_recipients.json');
   let currentPrivateChatError = privateChatError;
@@ -143,10 +151,12 @@ function createFixture(t, {
     }),
     videoPathResolver: videoFile => path.join(directory, videoFile),
     progressFile: path.join(directory, 'telegram_progress.json'),
+    botMessageSendCountsFile: resolvedBotMessageSendCountsFile,
     lessonSkipQueue,
     mediaActivityFile,
     mediaRetryRequestsFile,
     blockedRecipientsFile: resolvedBlockedRecipientsFile,
+    botMessageSendCountsFile: resolvedBotMessageSendCountsFile,
     paymentLedger,
     paymentReceiptImageDirectory,
     ...(motivationTimeZone ? { motivationTimeZone } : {}),
@@ -902,6 +912,96 @@ test('Telegram /help is available in private chat before registration', async t 
   assert.match(sent[0].text, /\/paid/);
 });
 
+test('Telegram sends the saved text for editable bot messages', async t => {
+  const { agent, sent, directory } = createFixture(t);
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  const messages = listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_help'
+      ? 'Custom help instructions'
+      : message.text
+  }));
+  saveBotMessages(messages, messagesFile);
+  agent.botMessagesFile = messagesFile;
+
+  await agent.handleUpdate(privateUpdate({ text: '/help' }));
+
+  assert.equal(sent.at(-1).text, 'Custom help instructions');
+  assert.equal(getBotMessageSendCounts(agent.botMessageSendCountsFile).telegram_help, 1);
+});
+
+test('Telegram counts reusable messages only after the send succeeds', async t => {
+  const { agent, setPrivateChatError } = createFixture(t);
+  await agent.handleUpdate(privateUpdate({ text: '/help' }));
+  assert.equal(getBotMessageSendCounts(agent.botMessageSendCountsFile).telegram_help, 1);
+
+  setPrivateChatError(new Error('Telegram send failed.'));
+  await assert.rejects(
+    agent.handleUpdate(privateUpdate({ text: '/help' })),
+    /Telegram send failed/
+  );
+  assert.equal(getBotMessageSendCounts(agent.botMessageSendCountsFile).telegram_help, 1);
+});
+
+test('Telegram sends the saved welcome message after /start', async t => {
+  const { agent, sent, directory } = createFixture(t);
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  saveBotMessages(listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_course_selection'
+      ? 'Edited /start welcome'
+      : message.text
+  })), messagesFile);
+  agent.botMessagesFile = messagesFile;
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+
+  await agent.handleUpdate(privateUpdate({ text: '/start' }));
+
+  assert.equal(sent.at(-1).text, 'Edited /start welcome');
+});
+
+test('Telegram uses edited new-student onboarding while retaining mention formatting', async t => {
+  const { agent, sent, directory } = createFixture(t, { privateChatStarted: false });
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  saveBotMessages(listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_new_student_onboarding'
+      ? 'Edited welcome for {{studentNames}}; open /grammar to begin.'
+      : message.text
+  })), messagesFile);
+  agent.botMessagesFile = messagesFile;
+
+  await agent.handleUpdate({
+    update_id: 89,
+    message: {
+      message_id: 90,
+      date: 1_797_000_000,
+      chat: { id: -100123, type: 'supergroup' },
+      new_chat_members: [{ id: 44, first_name: 'Maha', last_name: 'Ahmed' }]
+    }
+  });
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].text, 'Edited welcome for Maha Ahmed; open /grammar to begin.');
+  assert.deepEqual(sent[0].entities, [
+    {
+      type: 'text_mention',
+      offset: sent[0].text.indexOf('Maha Ahmed'),
+      length: 'Maha Ahmed'.length,
+      user: {
+        id: 44,
+        first_name: 'Maha',
+        last_name: 'Ahmed'
+      }
+    },
+    {
+      type: 'code',
+      offset: sent[0].text.indexOf('/grammar'),
+      length: '/grammar'.length
+    }
+  ]);
+});
+
 test('Telegram lesson requests include students in announcements unless they explicitly opt out', async t => {
   const { agent, sent } = createFixture(t);
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
@@ -988,7 +1088,15 @@ test('Telegram weekly goals and reminder times are configurable privately', asyn
 });
 
 test('Telegram sends weekly goal messages once and gentle reminders only when due', async t => {
-  const { agent, sent } = createFixture(t, { motivationTimeZone: 'UTC' });
+  const { agent, sent, directory } = createFixture(t, { motivationTimeZone: 'UTC' });
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  saveBotMessages(listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_weekly_goal_not_met'
+      ? 'Edited weekly summary: {{completed}} / {{goal}} {{goalUnit}}'
+      : message.text
+  })), messagesFile);
+  agent.botMessagesFile = messagesFile;
   const state = {
     telegramPrivateChatId: '44',
     status: 'awaiting_task',
@@ -1005,13 +1113,37 @@ test('Telegram sends weekly goal messages once and gentle reminders only when du
 
   await agent.processDueStudentMotivationMessages(mondayAtSix);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /ملخص الأسبوع الفات/);
-  assert.match(sent[0].text, /كملت 1 من هدفك/);
+  assert.equal(sent[0].text, 'Edited weekly summary: 1 / 2 حصص');
   assert.equal(state.weeklyGoalMessageSentFor, '2026-10-26');
   assert.equal(state.dailyMotivationReminderSentFor, undefined);
 
   await agent.processDueStudentMotivationMessages(mondayAtSix + 60_000);
   assert.equal(sent.length, 1);
+});
+
+test('Telegram sends the saved daily motivation reminder text', async t => {
+  const { agent, sent, directory } = createFixture(t, { motivationTimeZone: 'UTC' });
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  saveBotMessages(listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_daily_motivation_reminder'
+      ? 'Edited daily reminder'
+      : message.text
+  })), messagesFile);
+  agent.botMessagesFile = messagesFile;
+  const state = {
+    telegramPrivateChatId: '44',
+    status: 'awaiting_task',
+    currentLessonId: 'lesson_1',
+    dailyMotivationReminderTime: '18:00',
+    lastActivityAt: '2026-10-25T18:00:00.000Z'
+  };
+  agent.progress['telegram:-100123:44'] = state;
+
+  await agent.processDueStudentMotivationMessages(Date.parse('2026-10-26T18:02:00.000Z'));
+
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].text, 'Edited daily reminder');
 });
 
 test('Telegram privately celebrates lesson milestones and records completion dates', async t => {
@@ -1710,7 +1842,15 @@ test('Telegram /start asks registered students to choose a lesson track without 
 });
 
 test('Telegram mentions subscription payment once after the fifth completed lesson', async t => {
-  const { agent, sent } = createFixture(t);
+  const { agent, sent, directory } = createFixture(t);
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  saveBotMessages(listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_five_lesson_payment_reminder'
+      ? 'Edited: ما شاء الله، كملت 5 دروس بنجاح 😍 {{paymentInformation}}'
+      : message.text
+  })), messagesFile);
+  agent.botMessagesFile = messagesFile;
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
   const student = agent.progress['telegram:-100123:44'];
   student.lessonsCompleted = 4;
@@ -1720,6 +1860,7 @@ test('Telegram mentions subscription payment once after the fifth completed less
   const paymentNotices = sent.filter(message => /(?:كملت|تم إكمال) 5 دروس/.test(message.text));
   assert.equal(agent.progress['telegram:-100123:44'].lessonsCompleted, 5);
   assert.equal(paymentNotices.length, 1);
+  assert.match(paymentNotices[0].text, /^Edited:/);
   assert.match(paymentNotices[0].text, /17 ألف جنيه سوداني/);
   assert.match(paymentNotices[0].text, /رقم الحساب: 2865022/);
   assert.match(paymentNotices[0].text, /ورسل الإشعار هنا نفس المحادثة دي/);
@@ -2725,8 +2866,65 @@ test('incorrect Telegram task answers require a reattempt without advancing', as
   assert.match(sent.at(-1).text, /بعد الفاعل المفرد بنضيف s للفعل في المضارع البسيط/);
   assert.match(sent.at(-1).text, /الأسئلة المحتاجة تصحيح أو إجابة: 1/);
   assert.match(sent.at(-1).text, /ما في داعي لإعادة الإجابات الصحيحة|ما محتاج تعيد الإجابات الصحيحة/);
-  assert.match(sent.at(-1).text, /بدون رقم/);
+  assert.match(sent.at(-1).text, /1\. إجابتك/);
   assert.equal(sent.filter(message => message.type === 'video').length, 1);
+});
+
+test('Telegram explains the single pending question when an answer is unclear', async t => {
+  const { agent, sent } = createFixture(t, {
+    evaluateTask: async () => ({
+      isTaskSubmission: true,
+      allCorrect: false,
+      answeredQuestionNumbers: [],
+      correctQuestionNumbers: [],
+      uncertainQuestionNumbers: [],
+      incorrectAnswers: []
+    })
+  });
+  const lesson = agent.lessonManager.lessonsConfig.grade_3_secondary.lessons[0];
+  lesson.answerKey = Array.from({ length: 15 }, (_, index) => `answer ${index + 1}`);
+  lesson.taskMessage = Array.from(
+    { length: 15 },
+    (_, index) => `${index + 1}. Question ${index + 1}: choose the correct expression.`
+  ).join('\n');
+
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const student = agent.progress['telegram:-100123:44'];
+  student.correctQuestionNumbers = Array.from({ length: 15 }, (_, index) => index + 1)
+    .filter(number => number !== 4);
+  await agent.handleUpdate(privateUpdate({
+    text: '1. do not allocate\n2. do not disclose\n3. do not assume'
+  }));
+
+  assert.match(sent.at(-1).text, /تقدمك 14 من 15 أسئلة/);
+  assert.match(sent.at(-1).text, /السؤال 4: «Question 4: choose the correct expression\.»/);
+  assert.match(sent.at(-1).text, /يمكن إرسال الإجابة بس، أو اكتبها بالشكل: 4\. إجابتك/);
+  assert.match(sent.at(-1).text, /ما محتاج تعيد الإجابات الصحيحة|ما في داعي لإعادة الإجابات الصحيحة/);
+});
+
+test('Telegram accepts the pending numbered answer from a resent full answer list', async t => {
+  const { agent, sent } = createFixture(t);
+  const lesson = agent.lessonManager.lessonsConfig.grade_3_secondary.lessons[0];
+  lesson.answerKey = Array.from({ length: 15 }, (_, index) => `answer ${index + 1}`);
+  lesson.taskMessage = Array.from(
+    { length: 15 },
+    (_, index) => `${index + 1}. Question ${index + 1}`
+  ).join('\n');
+  agent.evaluateTask = evaluateStudentTask;
+
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const student = agent.progress['telegram:-100123:44'];
+  student.correctQuestionNumbers = Array.from({ length: 15 }, (_, index) => index + 1)
+    .filter(number => number !== 4);
+
+  await agent.handleUpdate(privateUpdate({
+    text: Array.from({ length: 15 }, (_, index) =>
+      `${index + 1}. answer ${index + 1}`).join('\n')
+  }));
+
+  assert.ok(sent.some(message =>
+    message.chatId === '44' && message.type === 'text' &&
+    message.text.includes('كل الإجابات صحيحة')));
 });
 
 test('Telegram retains correct answers and accepts only the corrected question', async t => {
@@ -3223,7 +3421,7 @@ test('Telegram receipt scans are recorded as pending review', async t => {
   assert.equal(sent.at(-1).text, 'وصل إشعار الدفع للمراجعة، حنراجعه وبأكد ليك. موفق يا رب!');
 });
 
-test('Telegram sends a due unanswered lesson reminder once and records it', async t => {
+test('Telegram automatic unanswered lesson reminders are paused', async t => {
   const { agent, sent } = createFixture(t);
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
   await agent.handleUpdate({
@@ -3242,18 +3440,11 @@ test('Telegram sends a due unanswered lesson reminder once and records it', asyn
   await agent.processDueLessonAnswerReminders();
 
   const reminders = sent.filter(message => /قلت أذكرك تشتغل التمرين/.test(message.text));
-  assert.equal(reminders.length, 1);
-  assert.equal(reminders[0].chatId, '44');
-  assert.equal(student.answerReminderSentForDeliveryAt, student.deliveredAt);
-  assert.ok(student.answerReminderSentAt);
-  const persisted = JSON.parse(fs.readFileSync(agent.progressFile, 'utf8'));
-  assert.equal(
-    persisted['telegram:-100123:44'].answerReminderSentForDeliveryAt,
-    student.deliveredAt
-  );
+  assert.equal(reminders.length, 0);
+  assert.equal(student.answerReminderSentForDeliveryAt, undefined);
 });
 
-test('Telegram does not send an eight-hour reminder after another motivation message that day', async t => {
+test('Telegram paused reminders do not record automatic delivery or suppression', async t => {
   const { agent, sent } = createFixture(t);
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
   const student = agent.progress['telegram:-100123:44'];
@@ -3264,13 +3455,13 @@ test('Telegram does not send an eight-hour reminder after another motivation mes
 
   await agent.processDueLessonAnswerReminders(now);
   assert.equal(sent.filter(message => /قلت أذكرك تشتغل التمرين/.test(message.text)).length, 0);
-  assert.equal(student.answerReminderSuppressedForDeliveryAt, student.deliveredAt);
+  assert.equal(student.answerReminderSuppressedForDeliveryAt, undefined);
 
   await agent.processDueLessonAnswerReminders(now + 24 * 60 * 60 * 1000);
   assert.equal(sent.filter(message => message.text?.includes('قلت أذكرك تشتغل التمرين')).length, 0);
 });
 
-test('Telegram holds reminders privately until the student starts a private chat', async t => {
+test('Telegram automatic reminders stay paused when a private chat starts', async t => {
   const { agent, sent } = createFixture(t);
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
   const student = agent.progress['telegram:-100123:44'];
@@ -3282,7 +3473,7 @@ test('Telegram holds reminders privately until the student starts a private chat
 
   assert.equal(sent.filter(message => /قلت أذكرك تشتغل التمرين/.test(message.text)).length, 0);
   assert.equal(student.answerReminderSentForDeliveryAt, undefined);
-  assert.equal(student.privateReminderUnavailableForDeliveryAt, student.deliveredAt);
+  assert.equal(student.privateReminderUnavailableForDeliveryAt, undefined);
 
   await agent.handleUpdate({
     message: {
@@ -3298,10 +3489,8 @@ test('Telegram holds reminders privately until the student starts a private chat
   await agent.processDueLessonAnswerReminders();
 
   const reminder = sent.find(message => /قلت أذكرك تشتغل التمرين/.test(message.text));
-  assert.ok(reminder);
-  assert.equal(reminder.chatId, '44');
-  assert.equal(resumedStudent.answerReminderSentForDeliveryAt, resumedStudent.deliveredAt);
-  assert.equal(resumedStudent.privateReminderUnavailableForDeliveryAt, undefined);
+  assert.equal(reminder, undefined);
+  assert.equal(resumedStudent.answerReminderSentForDeliveryAt, undefined);
 });
 
 test('Telegram does not remind students who submitted or received a newer lesson', async t => {
@@ -3563,19 +3752,40 @@ test('Telegram grades unchecked submissions only after an empty poll becomes idl
   const controller = new AbortController();
   let recoveryCalls = 0;
   let recoveryLimit;
+  const processingOrder = [];
+  let firstPoll = true;
+  let commandAttempts = 0;
 
   await startTelegramPolling({
     api: {
       getUpdates: async () => {
         await new Promise(resolve => setTimeout(resolve, 20));
+        if (firstPoll) {
+          firstPoll = false;
+          return [{
+            update_id: 50,
+            message: {
+              text: '/lesson',
+              chat: { id: -100123, type: 'supergroup' },
+              from: { id: 44 }
+            }
+          }];
+        }
         return [];
       }
     },
     agent: {
-      handleUpdate: async () => {},
+      handleUpdate: async () => {
+        commandAttempts += 1;
+        processingOrder.push(`command attempt ${commandAttempts}`);
+        if (commandAttempts === 1) throw new Error('Temporary Telegram send failure.');
+        await new Promise(resolve => setTimeout(resolve, 40));
+        processingOrder.push('command handled');
+      },
       processUncheckedTaskSubmissions: async options => {
         recoveryCalls += 1;
         recoveryLimit = options.limit;
+        processingOrder.push('task recovery');
         controller.abort();
       }
     },
@@ -3587,6 +3797,12 @@ test('Telegram grades unchecked submissions only after an empty poll becomes idl
 
   assert.equal(recoveryCalls, 1);
   assert.equal(recoveryLimit, 1);
+  assert.deepEqual(processingOrder, [
+    'command attempt 1',
+    'command attempt 2',
+    'command handled',
+    'task recovery'
+  ]);
 });
 
 test('Telegram update queue persists order, pause state, and safe dashboard details', t => {
@@ -3732,7 +3948,7 @@ test('Telegram update queue retries transient rename permission errors', t => {
   assert.equal(readTelegramUpdateQueue(queueFile, controlFile).waiting.length, 0);
 });
 
-test('Telegram update queue prioritizes group joins while preserving order within each type', t => {
+test('Telegram update queue prioritizes joins and commands before ordinary messages', t => {
   const directory = makeTemporaryDirectory();
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const queueFile = path.join(directory, 'telegram_update_queue.json');
@@ -3744,21 +3960,90 @@ test('Telegram update queue prioritizes group joins while preserving order withi
     message: { chat: groupChat, ...message }
   });
 
-  enqueueMessage(61, { text: 'student message' });
-  enqueueMessage(62, { new_chat_members: [{ id: 1 }] });
-  enqueueMessage(63, { text: 'another student message' });
-  enqueueMessage(64, { new_chat_members: [{ id: 2 }] });
+  enqueueMessage(61, { text: 'student answer', from: { id: 1 } });
+  enqueueMessage(62, { text: '/lesson', from: { id: 2 } });
+  enqueueMessage(63, { new_chat_members: [{ id: 3 }] });
+  enqueueMessage(64, { new_chat_members: [{ id: 4 }] });
+  enqueueMessage(65, { text: '/start', from: { id: 1 } });
 
   const snapshot = readTelegramUpdateQueue(queueFile, controlFile);
   assert.deepEqual(snapshot.waiting.map(entry => entry.messageType), [
-    'Text', 'Group join', 'Text', 'Group join'
+    'Text', 'Text', 'Group join', 'Group join', 'Text'
   ]);
   const processedIds = [];
   for (let entry = queue.takeNext(); entry; entry = queue.takeNext()) {
     processedIds.push(entry.update.update_id);
     queue.finish(entry);
   }
-  assert.deepEqual(processedIds, [62, 64, 61, 63]);
+  assert.deepEqual(processedIds, [63, 64, 62, 65, 61]);
+});
+
+test('Telegram update queue waits for active commands before starting task submissions', t => {
+  const directory = makeTemporaryDirectory();
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const queue = new TelegramUpdateQueue({
+    queueFile: path.join(directory, 'telegram_update_queue.json'),
+    controlFile: path.join(directory, 'telegram_agent_control.json')
+  });
+  queue.enqueue({
+    update_id: 71,
+    message: {
+      text: '/lesson',
+      chat: { id: -100123, type: 'supergroup' },
+      from: { id: 1 }
+    }
+  });
+  queue.enqueue({
+    update_id: 72,
+    message: {
+      text: 'student answer',
+      chat: { id: -100123, type: 'supergroup' },
+      from: { id: 2 }
+    }
+  });
+
+  const command = queue.takeNext();
+  assert.equal(command.update.update_id, 71);
+  assert.equal(queue.takeNext(), null);
+  queue.finish(command);
+  assert.equal(queue.takeNext().update.update_id, 72);
+});
+
+test('Telegram update queue retries failed lesson commands and stops after three attempts', t => {
+  const directory = makeTemporaryDirectory();
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const queue = new TelegramUpdateQueue({
+    queueFile: path.join(directory, 'telegram_update_queue.json'),
+    controlFile: path.join(directory, 'telegram_agent_control.json')
+  });
+  queue.enqueue({
+    update_id: 81,
+    message: {
+      text: '/lesson',
+      chat: { id: -100123, type: 'supergroup' },
+      from: { id: 8 }
+    }
+  });
+
+  for (let attempt = 1; attempt < 3; attempt += 1) {
+    const entry = queue.takeNext();
+    assert.equal(entry.update.update_id, 81);
+    const result = queue.retryTrackCommand(entry);
+    assert.deepEqual(result, { retried: true, attempts: attempt });
+    assert.equal(queue.isIdle(), false);
+    assert.equal(queue.takeNext(), null);
+    queue.waiting[0].retryAt = Date.now() - 1;
+    queue.persist();
+  }
+
+  const finalAttempt = queue.takeNext();
+  assert.equal(finalAttempt.update.update_id, 81);
+  assert.deepEqual(queue.retryTrackCommand(finalAttempt), {
+    retried: false,
+    attempts: 3
+  });
+  queue.finish(finalAttempt);
+  assert.equal(queue.isIdle(), true);
 });
 
 test("Telegram update queue keeps only each student's latest track selection", t => {

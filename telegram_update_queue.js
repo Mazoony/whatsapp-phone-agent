@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
 export const TELEGRAM_UPDATE_QUEUE_FILE = path.join(DATA_DIR, 'telegram_update_queue.json');
 export const TELEGRAM_AGENT_CONTROL_FILE = path.join(DATA_DIR, 'telegram_agent_control.json');
+const MAX_TRACK_COMMAND_RETRIES = 3;
+const TRACK_COMMAND_RETRY_DELAY_MS = 1000;
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50, 100];
 
 function isActiveMember(member) {
@@ -99,6 +101,15 @@ function isGroupJoin(entry) {
   }
   const members = entry.update?.message?.new_chat_members;
   return Array.isArray(members) && members.length > 0;
+}
+
+function getUpdatePriority(entry) {
+  if (isGroupJoin(entry)) return 0;
+  const text = entry.update?.message?.text;
+  return typeof text === 'string' &&
+    /^\/[a-z0-9_]+(?:@[a-z0-9_]+)?(?:\s|$)/i.test(text.trim())
+    ? 1
+    : 2;
 }
 
 function getProcessingIdentities(entry) {
@@ -248,20 +259,59 @@ export class TelegramUpdateQueue {
     const isEligible = (entry, index) => {
       const identities = getProcessingIdentities(entry);
       if (identities.some(identity => activeIdentities.has(identity))) return false;
+      if (Number.isFinite(entry.retryAt) && entry.retryAt > Date.now()) return false;
+      const priority = getUpdatePriority(entry);
       return !this.waiting.slice(0, index).some(previous =>
-        getProcessingIdentities(previous).some(identity => identities.includes(identity)));
+        getProcessingIdentities(previous).some(identity => identities.includes(identity)) &&
+        getUpdatePriority(previous) <= priority);
     };
-    const firstEligibleIndex = this.waiting.findIndex(isEligible);
-    if (firstEligibleIndex < 0) return null;
-    const nextGroupJoinIndex = this.waiting.findIndex((entry, index) =>
-      isGroupJoin(entry) && isEligible(entry, index));
-    const nextIndex = nextGroupJoinIndex >= 0 ? nextGroupJoinIndex : firstEligibleIndex;
+    let nextIndex = -1;
+    let nextPriority = Infinity;
+    this.waiting.forEach((entry, index) => {
+      if (!isEligible(entry, index)) return;
+      const priority = getUpdatePriority(entry);
+      if (priority < nextPriority) {
+        nextIndex = index;
+        nextPriority = priority;
+      }
+    });
+    if (nextPriority === 2 &&
+        (this.active.some(entry => getUpdatePriority(entry) < 2) ||
+          this.waiting.some(entry => getUpdatePriority(entry) < 2))) {
+      return null;
+    }
+    if (nextIndex < 0) return null;
     const [entry] = this.waiting.splice(nextIndex, 1);
     entry.startedAt = new Date().toISOString();
     entry.detail = 'Processing Telegram update';
     this.active.push(entry);
     this.persist();
     return entry;
+  }
+
+  retryTrackCommand(entry) {
+    const activeIndex = this.active.indexOf(entry);
+    if (activeIndex < 0 || !getTrackSelectionIdentity(entry.update)) {
+      throw new Error('Only an active Telegram lesson command can be retried.');
+    }
+    const attempts = (Number.isSafeInteger(entry.retryCount) ? entry.retryCount : 0) + 1;
+    if (attempts >= MAX_TRACK_COMMAND_RETRIES) {
+      return { retried: false, attempts };
+    }
+
+    entry.retryCount = attempts;
+    entry.retryAt = Date.now() + TRACK_COMMAND_RETRY_DELAY_MS;
+    entry.queuedAt = new Date().toISOString();
+    this.active.splice(activeIndex, 1);
+    this.waiting.push(entry);
+    try {
+      this.persist();
+    } catch (error) {
+      this.waiting.pop();
+      this.active.splice(activeIndex, 0, entry);
+      throw error;
+    }
+    return { retried: true, attempts };
   }
 
   isIdle() {

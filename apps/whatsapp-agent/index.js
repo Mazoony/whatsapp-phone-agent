@@ -71,12 +71,6 @@ import {
   LessonSkipQueue,
   WHATSAPP_LESSON_SKIP_REQUESTS_FILE
 } from '../../lesson_skip_queue.js';
-import {
-  getDueLessonAnswerReminders,
-  LESSON_ANSWER_REMINDER_CHECK_INTERVAL_MS,
-  LESSON_ANSWER_REMINDER_MESSAGE,
-  markLessonAnswerReminderSent
-} from '../../lesson_answer_reminders.js';
 
 // Debounce queue for client messages: Map<jid, { timer: NodeJS.Timeout, texts: string[], images: Array<{ data: Buffer, mimeType: string }>, pushName: string }>
 installAgentLogCapture();
@@ -88,8 +82,6 @@ let scheduledLessonTimer = null;
 let processingScheduledLessons = false;
 let lessonSkipTimer = null;
 let processingLessonSkips = false;
-let lessonAnswerReminderTimer = null;
-let processingLessonAnswerReminders = false;
 
 function getWhatsAppMessageText(messageContent) {
   const text = messageContent?.conversation ||
@@ -194,66 +186,6 @@ async function processPendingLessonSkips(sock, canProcessRequest = () => true) {
   }
 }
 
-async function processPendingLessonAnswerReminders(sock, incomingChatQueue) {
-  if (processingLessonAnswerReminders) return;
-  processingLessonAnswerReminders = true;
-  try {
-    const getPhoneIdentity = jid => getPhoneJid(
-      jid,
-      historyManager.contacts[jid]?.phoneJid,
-      historyManager.contacts[jid]?.jid
-    ) || jid;
-    const reminders = getDueLessonAnswerReminders(
-      lessonManager.progress,
-      Date.now(),
-      { getIdentity: getPhoneIdentity }
-    );
-
-    for (const reminder of reminders) {
-      const entries = [...reminder.entries].sort((left, right) =>
-        Number(right.studentKey.endsWith('@s.whatsapp.net')) -
-        Number(left.studentKey.endsWith('@s.whatsapp.net')));
-      const target = entries[0];
-      const phoneJid = getPhoneJid(
-        target.studentKey,
-        target.student.phoneJid,
-        historyManager.contacts[target.studentKey]?.phoneJid,
-        historyManager.contacts[target.studentKey]?.jid
-      );
-      const phoneNumber = phoneJid?.slice(0, -'@s.whatsapp.net'.length).split(':')[0] || '';
-      const ownerBlocked = entries.some(({ studentKey }) =>
-        historyManager.contacts[studentKey]?.ownerBlocked);
-      const optedOut = (followUpManager.state.optedOutJids || []).some(jid =>
-        jid === target.studentKey || getPhoneIdentity(jid) === reminder.identity);
-      const isBusy = entry => entry.jid === target.studentKey ||
-        getPhoneIdentity(entry.jid) === reminder.identity;
-      if (!phoneNumber || !config.shouldReplyTo(phoneNumber) ||
-          ownerBlocked || optedOut ||
-          (incomingChatQueue.active && isBusy(incomingChatQueue.active)) ||
-          incomingChatQueue.waiting.some(isBusy)) {
-        continue;
-      }
-
-      try {
-        const currentReminder = getDueLessonAnswerReminders(
-          lessonManager.progress,
-          Date.now(),
-          { getIdentity: getPhoneIdentity }
-        ).find(candidate => candidate.identity === reminder.identity);
-        if (!currentReminder) continue;
-
-        await sock.sendMessage(target.studentKey, { text: LESSON_ANSWER_REMINDER_MESSAGE });
-        markLessonAnswerReminderSent(currentReminder);
-        lessonManager.saveProgress();
-        console.log(`[Lesson Reminder] Sent an eight-hour unanswered lesson reminder to ${phoneNumber.slice(-4)}.`);
-      } catch (error) {
-        console.error(`[Lesson Reminder] Could not remind ${phoneNumber.slice(-4)} about the pending lesson:`, error.message);
-      }
-    }
-  } finally {
-    processingLessonAnswerReminders = false;
-  }
-}
 const MAX_INCOMING_IMAGE_BYTES = 10 * 1024 * 1024;
 let paymentLabelTimer = null;
 let processingPaymentLabels = false;
@@ -558,8 +490,6 @@ async function startAgent() {
       scheduledLessonTimer = null;
       if (lessonSkipTimer) clearInterval(lessonSkipTimer);
       lessonSkipTimer = null;
-      if (lessonAnswerReminderTimer) clearInterval(lessonAnswerReminderTimer);
-      lessonAnswerReminderTimer = null;
       followUpManager.stop(sock);
       broadcastManager.stop(sock);
       contactSyncManager.stop(sock);
@@ -626,14 +556,6 @@ async function startAgent() {
       lessonSkipTimer.unref?.();
       processPendingLessonSkips(sock, request => !isLessonSkipTargetBusy(request)).catch(error =>
         console.error('[Lesson Skip] WhatsApp queue processing failed:', error.message));
-      if (lessonAnswerReminderTimer) clearInterval(lessonAnswerReminderTimer);
-      lessonAnswerReminderTimer = setInterval(() => {
-        processPendingLessonAnswerReminders(sock, incomingChatQueue).catch(error =>
-          console.error('[Lesson Reminder] Reminder queue processing failed:', error.message));
-      }, LESSON_ANSWER_REMINDER_CHECK_INTERVAL_MS);
-      lessonAnswerReminderTimer.unref?.();
-      processPendingLessonAnswerReminders(sock, incomingChatQueue).catch(error =>
-        console.error('[Lesson Reminder] Reminder queue processing failed:', error.message));
       contactSyncManager.start(sock);
       whatsappPresenceManager.start(sock);
       if (paymentLabelTimer) clearInterval(paymentLabelTimer);

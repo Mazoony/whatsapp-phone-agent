@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { LESSON_ANSWER_REMINDER_MESSAGE } from './lesson_answer_reminders.js';
 
 const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(APP_DIR, 'data');
@@ -240,6 +241,23 @@ export async function deliverWhatsAppLessonSkipRequest({
   try {
     lessonManager.refreshLessonsConfig();
     const student = lessonManager.getStudent(request.jid, request.phoneJid);
+    if (request.requestType === 'manual_reminder') {
+      if (!student ||
+          student.currentLessonId !== request.currentLessonId ||
+          student.grade !== request.gradeKey ||
+          !['awaiting_task', 'awaiting_reattempt'].includes(student.status)) {
+        queue.complete(request.id, 'failed', 'The student no longer has a pending exercise for this lesson.');
+        logger.log(`[Lesson Reminder] Discarded stale WhatsApp reminder ${request.id}.`);
+        return false;
+      }
+      await sock.sendMessage(request.jid, { text: LESSON_ANSWER_REMINDER_MESSAGE });
+      student.answerReminderSentForDeliveryAt = student.deliveredAt;
+      student.answerReminderSentAt = new Date().toISOString();
+      lessonManager.saveProgress();
+      queue.complete(request.id, 'sent');
+      logger.log(`[Lesson Reminder] Sent a private WhatsApp lesson reminder to ${request.jid}.`);
+      return true;
+    }
     if (!student ||
         student.currentLessonId !== request.currentLessonId ||
         student.grade !== request.gradeKey ||
