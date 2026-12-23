@@ -108,7 +108,9 @@ The phone API requires both the bridge token and dashboard password. Keep the to
 
 ### Private read-only dashboard access
 
-The dashboard has a separate viewer page at `/viewer`. To set its password, sign in to the admin dashboard locally, then open `http://127.0.0.1:3001/viewer` in the same browser and create a viewer password. Share only that password with the viewer; it does not unlock the admin dashboard.
+The dashboard login card includes **Continue as a viewer**, which opens a read-only dashboard without a password. Anyone who can reach the dashboard address can use this option and view dashboard information, but cannot change records or send messages. Use it only on a trusted private network; do not expose the dashboard to the public internet.
+
+The separate `/viewer` page still supports a password-protected viewer session. To set its password, sign in to the admin dashboard locally, then open `http://127.0.0.1:3001/viewer` in the same browser and create a viewer password. Share only that password with the viewer; it does not unlock the admin dashboard.
 
 For private remote access, install and sign in to Tailscale on the dashboard computer and the viewer's device, then use Tailscale Serve to publish the local dashboard only inside your tailnet:
 
@@ -116,7 +118,7 @@ For private remote access, install and sign in to Tailscale on the dashboard com
 tailscale serve --bg http://127.0.0.1:3001
 ```
 
-Give the viewer the HTTPS address Tailscale reports, with `/viewer` appended. Do not use Tailscale Funnel or otherwise expose the admin dashboard to the public internet. Viewer sessions can read dashboard data but cannot change records or send messages. To revoke the viewer password, stop the dashboard, remove `data/admin_viewer_auth.json`, restart it, and set a new password from the local admin session.
+Give the viewer the HTTPS address Tailscale reports, with `/viewer` appended. Do not use Tailscale Funnel or otherwise expose the admin dashboard to the public internet. Password-based viewer sessions can read dashboard data but cannot change records or send messages. To revoke the viewer password, stop the dashboard, remove `data/admin_viewer_auth.json`, restart it, and set a new password from the local admin session.
 
 ### Uploading large lesson videos
 

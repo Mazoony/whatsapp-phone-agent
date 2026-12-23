@@ -157,6 +157,37 @@ test('dashboard API and event stream require a valid password session', async ()
       password: 'a-strong-viewer-password',
       confirmPassword: 'a-strong-viewer-password'
     });
+    const guestLoginFromAnotherOrigin = await fetch(`${origin}/api/viewer/auth/guest`, {
+      method: 'POST',
+      headers: { Origin: 'https://example.com' }
+    });
+    assert.equal(guestLoginFromAnotherOrigin.status, 403);
+
+    const guestLogin = await fetch(`${origin}/api/viewer/auth/guest`, {
+      method: 'POST',
+      headers: { Origin: origin }
+    });
+    assert.equal(guestLogin.status, 200);
+    assert.deepEqual(await guestLogin.json(), { authenticated: true, readOnly: true });
+    const guestCookie = guestLogin.headers.get('set-cookie');
+    assert.match(guestCookie, /^eshool_dashboard_viewer=/);
+    assert.match(guestCookie, /HttpOnly/);
+    assert.match(guestCookie, /SameSite=Strict/);
+    const guestApiResponse = await fetch(apiUrl, {
+      headers: { Cookie: guestCookie.split(';', 1)[0] }
+    });
+    assert.equal(guestApiResponse.status, 200);
+    const guestMutation = await fetch(`${origin}/api/admin/chat-read`, {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        Cookie: guestCookie.split(';', 1)[0],
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ jid: '123@s.whatsapp.net' })
+    });
+    assert.equal(guestMutation.status, 401);
+
     const viewerSetupWithoutAdmin = await fetch(`${origin}/api/viewer/auth/setup`, {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json' },
@@ -231,7 +262,9 @@ test('dashboard API and event stream require a valid password session', async ()
     assert.equal(viewerPasswordIsNotAdminPassword.status, 401);
     const viewerPage = await fetch(`${origin}/viewer`);
     assert.equal(viewerPage.status, 200);
-    assert.match(await viewerPage.text(), /Read-only viewer/);
+    const viewerPageHtml = await viewerPage.text();
+    assert.match(viewerPageHtml, /Read-only viewer/);
+    assert.match(viewerPageHtml, /href="\/viewer\?access=guest"/);
 
     const forgedMutation = await fetch(`${origin}/api/admin/chat-read`, {
       method: 'POST',

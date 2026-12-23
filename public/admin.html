@@ -388,6 +388,11 @@
     .auth-form .primary-button { min-height: 42px; margin-top: 4px; }
     .auth-error { min-height: 18px; margin: 0; color: var(--red); font-size: 11px; }
     .auth-help { margin-top: 15px; color: var(--muted); font-size: 10px; }
+    .auth-viewer-link { display: grid; gap: 3px; margin-top: 14px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); text-decoration: none; transition: border-color .15s ease, background .15s ease; }
+    .auth-viewer-link:hover { border-color: var(--green); background: var(--green-soft); }
+    .auth-viewer-link strong { font-size: 12px; }
+    .auth-viewer-link small, .auth-viewer-note { color: var(--muted); font-size: 10px; }
+    .auth-viewer-note { margin: 7px 0 0 !important; }
     .auth-file-help a { color: var(--green); font-weight: 750; }
     .layout { --sidebar-width: 244px; min-height: 100vh; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); transition: grid-template-columns .22s ease; }
     aside#dashboard-sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); overflow-y: auto; background: var(--sidebar-bg); color: var(--sidebar-fg); padding: 26px 18px; display: flex; flex-direction: column; gap: 0; transition: width .22s ease, padding .22s ease; }
@@ -448,11 +453,14 @@
     #section-bot-messages .top-actions { flex: 0 0 auto; gap: 8px; }
     #section-bot-messages > .panel { padding: clamp(14px, 2vw, 24px); border-radius: 16px; background: var(--paper); }
     #bot-message-status { display: flex; min-height: 40px; align-items: center; margin: 0 0 18px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--canvas); font-size: 11px; line-height: 1.5; }
+    #section-bot-messages .bot-message-search { width: min(100%, 520px); margin-bottom: 16px; }
     .bot-message-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 14px; }
+    #bot-message-list > .bot-message-card[hidden] { display: none; }
     .bot-message-card { display: grid; min-width: 0; align-content: start; gap: 11px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--canvas); transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease; }
     .bot-message-card:hover { border-color: var(--green); box-shadow: 0 5px 16px rgba(30, 56, 44, .07); }
     .bot-message-card label { display: grid; justify-items: start; gap: 6px; font-size: 13px; font-weight: 750; line-height: 1.4; }
     .bot-message-card label small { display: inline-flex; align-items: center; min-height: 22px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); background: var(--paper); font-size: 10px; font-weight: 650; }
+    .bot-message-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     #section-bot-messages .bot-message-card textarea { display: block; width: 100%; min-height: 130px; resize: vertical; padding: 12px 13px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--paper); font: 12px/1.75 ui-monospace, Consolas, monospace; transition: border-color .15s ease, box-shadow .15s ease; }
     #section-bot-messages .bot-message-card textarea:hover { border-color: var(--green); }
     #section-bot-messages .bot-message-card textarea:focus { border-color: var(--green); outline: 0; box-shadow: 0 0 0 3px var(--green-soft); }
@@ -574,6 +582,9 @@
     body.viewer-mode form:not(#auth-form) { display: none !important; }
     body.viewer-mode #dashboard-notifications { display: none !important; }
     .refresh { width: 36px; height: 36px; background: white; border: 1px solid var(--line); color: var(--ink); border-radius: 10px; box-shadow: 0 2px 6px #17362e0a; }
+    .refresh.is-refreshing svg { animation: dashboard-refresh-spin .8s linear infinite; }
+    @keyframes dashboard-refresh-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .refresh.is-refreshing svg { animation-duration: 2s; } }
     .section { display: none; }
     .section.active { display: block; }
     .section-heading { display: flex; justify-content: space-between; align-items: end; margin: 29px 0 13px; }
@@ -647,6 +658,7 @@
     .telegram-connection-dot.connecting,
     .telegram-connection-dot.reconnecting { background: var(--amber); }
     .telegram-connection-detail { display: grid; gap: 2px; min-height: 30px; color: var(--muted); font-size: 12px; }
+    .telegram-connection-error { color: var(--red); }
     .agent-status-line { display: flex; align-items: center; gap: 8px; }
     .agent-account-detail { overflow-wrap: anywhere; }
     .agent-runtime-grid { display: grid; grid-template-columns: minmax(220px, .35fr) minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
@@ -2923,6 +2935,11 @@
         <p class="auth-error" id="auth-error" aria-live="polite"></p>
         <button class="primary-button" id="auth-submit" type="submit">Unlock dashboard</button>
       </form>
+      <a class="auth-viewer-link" id="auth-viewer-link" href="/viewer?access=guest">
+        <strong>Continue as a viewer</strong>
+        <small>Read-only access — no password needed</small>
+      </a>
+      <p class="auth-viewer-note" id="auth-viewer-note">Anyone who can reach this address can view dashboard information.</p>
       <p class="auth-help" id="auth-help">Your session expires after 12 hours or when the dashboard restarts.</p>
       <p class="auth-help auth-file-help" id="auth-file-help" hidden>
         Start the dashboard with <code>npm run admin</code>, then open
@@ -3037,6 +3054,12 @@
             <div class="telegram-connection-detail">
               <span id="telegram-agent-status-last-connected">Last connected: not reported</span>
               <span id="telegram-agent-status-handle" dir="ltr">Bot handle: not reported</span>
+              <span id="telegram-agent-status-last-poll">Last successful poll: not reported</span>
+              <span id="telegram-agent-status-poll-state">Polling state: not reported</span>
+              <span id="telegram-agent-status-last-received">Last update received: not reported</span>
+              <span id="telegram-agent-status-last-update">Last update processed: not reported</span>
+              <span id="telegram-agent-status-idle-recovery">Unchecked-submission recovery: not reported</span>
+              <span id="telegram-agent-status-error" class="telegram-connection-error" role="status" hidden></span>
             </div>
           </article>
           <button class="metric metric-button telegram-overview-gender" type="button" data-go="progress"
@@ -4479,6 +4502,15 @@
         </div>
         <div class="panel">
           <p class="field-hint" id="bot-message-status" role="status" aria-live="polite">Loading bot messages…</p>
+          <label class="search bot-message-search">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="bot-message-search" type="search" autocomplete="off"
+              placeholder="Search by title or message content"
+              aria-label="Search message titles and content">
+          </label>
+          <p class="empty" id="bot-message-no-results" role="status" aria-live="polite" hidden>
+            No messages match your search.
+          </p>
           <div class="bot-message-list" id="bot-message-list"></div>
         </div>
       </section>
@@ -4940,6 +4972,8 @@
     let authSetupRequired = false;
     let dashboardStarted = false;
     const viewerMode = window.location.pathname === '/viewer';
+    const passwordlessViewerAccess = viewerMode &&
+      new URLSearchParams(window.location.search).get('access') === 'guest';
     let viewerControlsObserver = null;
     let dashboardEvents = null;
     let dashboardPollTimer = null;
@@ -6008,7 +6042,14 @@
       $('.side-note').innerHTML = '<b>Read-only access</b>Browse student progress, activity, curriculum, and payment information. Editing and messaging are disabled.';
       document.title = 'eShool | Read-only dashboard';
 
-      const lockButtons = root => {
+      const lockControls = root => {
+        const disableInput = input => {
+          input.disabled = true;
+          input.title = 'Unavailable in read-only view.';
+        };
+        if (root.matches?.('input, select, textarea')) disableInput(root);
+        root.querySelectorAll?.('input, select, textarea').forEach(disableInput);
+
         if (root.matches?.('button') && !isViewerSafeButton(root)) {
           root.disabled = true;
           root.title = 'Unavailable in read-only view.';
@@ -6019,11 +6060,11 @@
           button.title = 'Unavailable in read-only view.';
         });
       };
-      lockButtons(document);
+      lockControls(document);
       viewerControlsObserver = new MutationObserver(records => {
         for (const record of records) {
           record.addedNodes.forEach(node => {
-            if (node.nodeType === Node.ELEMENT_NODE) lockButtons(node);
+            if (node.nodeType === Node.ELEMENT_NODE) lockControls(node);
           });
         }
       });
@@ -6050,6 +6091,8 @@
       authSetupRequired = setupRequired;
       document.body.classList.add('auth-locked');
       $('#auth-screen').hidden = false;
+      $('#auth-viewer-link').hidden = viewerMode;
+      $('#auth-viewer-note').hidden = viewerMode;
       if (viewerMode) {
         $('.auth-brand strong').textContent = 'eShool Viewer';
         $('.auth-brand small').textContent = 'Read-only dashboard access';
@@ -10300,7 +10343,22 @@
         field('Lessons passed', Number(student.lessonsCompleted || 0).toLocaleString()),
         field('Last lesson delivery', formatDate(student.deliveredAt)),
         field('Latest task answer', formatDate(student.lastTaskSubmissionAt)),
-        field('Current lesson ID', student.currentLessonId)
+        field('Current lesson ID', student.currentLessonId),
+        ...(student.platform === 'Telegram'
+          ? [
+              field('Weekly lesson goal', student.weeklyLessonGoal
+                ? `${student.weeklyLessonGoal} lesson${student.weeklyLessonGoal === 1 ? '' : 's'} / week`
+                : 'Not set'),
+              field('Daily motivation reminder',
+                student.dailyMotivationReminderTime
+                  ? `${student.dailyMotivationReminderTime} (Africa/Khartoum)`
+                  : 'Off'),
+              field('Last daily reminder date',
+                student.dailyMotivationReminderSentFor || 'No send recorded'),
+              field('Last weekly summary week starting',
+                student.weeklyGoalMessageSentFor || 'No send recorded')
+            ]
+          : [])
       ].join('');
       const lessonStatusLabels = {
         completed: 'Task completed',
@@ -12207,6 +12265,42 @@
         `Last connected: ${status.lastConnectedAt ? formatDate(status.lastConnectedAt) : 'not reported'}`;
       $('#telegram-agent-status-handle').textContent =
         `Bot handle: ${status.botUsername ? `@${status.botUsername}` : 'not reported'}`;
+      const polling = status.polling || {};
+      $('#telegram-agent-status-last-poll').textContent =
+        `Last successful poll: ${polling.lastSuccessfulPollAt
+          ? formatDate(polling.lastSuccessfulPollAt)
+          : 'not reported'}`;
+      $('#telegram-agent-status-poll-state').textContent =
+        polling.pollInProgress
+          ? `Polling in progress since ${polling.pollStartedAt
+            ? formatDate(polling.pollStartedAt)
+            : 'unknown'}`
+          : `Last poll returned ${Number.isInteger(polling.lastPollUpdateCount)
+            ? `${polling.lastPollUpdateCount} update${polling.lastPollUpdateCount === 1 ? '' : 's'}`
+            : 'no result'}`;
+      $('#telegram-agent-status-last-received').textContent =
+        `Last update received: ${polling.lastUpdateReceivedAt
+          ? formatDate(polling.lastUpdateReceivedAt)
+          : 'not reported'}`;
+      $('#telegram-agent-status-last-update').textContent =
+        `Last update processed: ${polling.lastUpdateProcessedAt
+          ? formatDate(polling.lastUpdateProcessedAt)
+          : 'not reported'}`;
+      $('#telegram-agent-status-idle-recovery').textContent =
+        `Unchecked-submission recovery: ${polling.idleRecoveryRunning
+          ? 'running'
+          : `idle${polling.lastIdleRecoveryAt
+            ? ` · last ran ${formatDate(polling.lastIdleRecoveryAt)}`
+            : ' · not run yet'}`}`;
+      const pollingError = [
+        polling.lastPollError,
+        polling.lastIdleRecoveryError
+      ].filter(Boolean).join(' · ');
+      const pollingErrorElement = $('#telegram-agent-status-error');
+      pollingErrorElement.hidden = !pollingError;
+      pollingErrorElement.textContent = pollingError
+        ? `Latest polling/recovery error: ${pollingError}`
+        : '';
     }
 
     let telegramBroadcastStudents = [];
@@ -14353,6 +14447,7 @@
           loadTelegramUpdateQueue(),
           loadTelegramAgentMediaActivity(),
           loadTelegramUserBroadcasts(),
+          ...(isProgressSectionActive() ? [loadProgress()] : []),
           ...(document.querySelector('#section-telegram-lesson-campaigns').classList.contains('active')
             ? [
                 loadTelegramLessonCampaignOptions(),
@@ -14519,8 +14614,10 @@
           <article class="bot-message-card">
             <label for="bot-message-${escapeHtml(message.id)}">
               <span>${escapeHtml(message.label)}</span>
-              <small>${escapeHtml(message.category)}</small>
-              <small>Sent ${(botMessageSendCounts[message.id] || 0).toLocaleString()} ${(botMessageSendCounts[message.id] || 0) === 1 ? 'time' : 'times'}</small>
+              <span class="bot-message-meta">
+                <small>${escapeHtml(message.category)}</small>
+                <small>Sent ${(botMessageSendCounts[message.id] || 0).toLocaleString()} ${(botMessageSendCounts[message.id] || 0) === 1 ? 'time' : 'times'}</small>
+              </span>
             </label>
             <textarea id="bot-message-${escapeHtml(message.id)}"
               data-bot-message-id="${escapeHtml(message.id)}"
@@ -14528,6 +14625,21 @@
             ${placeholders ? `<div class="bot-message-placeholder-hint">${placeholders}</div>` : ''}
           </article>`;
       }).join('');
+      filterBotMessages();
+    }
+
+    function filterBotMessages() {
+      const query = $('#bot-message-search').value.trim().toLowerCase();
+      let visibleCount = 0;
+      $('#bot-message-list').querySelectorAll('.bot-message-card').forEach(card => {
+        const title = card.querySelector('label > span')?.textContent || '';
+        const content = card.querySelector('textarea')?.value || '';
+        const matches = !query || `${title}\n${content}`.toLowerCase().includes(query);
+        card.hidden = !matches;
+        if (matches) visibleCount += 1;
+      });
+      $('#bot-message-no-results').hidden =
+        !query || visibleCount > 0 || botMessages.length === 0;
     }
 
     async function loadBotMessages() {
@@ -15348,6 +15460,7 @@
     });
     $('#refresh-bot-messages').addEventListener('click', loadBotMessages);
     $('#save-bot-messages').addEventListener('click', saveBotMessages);
+    $('#bot-message-search').addEventListener('input', filterBotMessages);
     document.querySelectorAll('[data-workspace]').forEach(button => {
       button.addEventListener('click', () => {
         activateSection(button.dataset.workspace === 'whatsapp' ? 'whatsapp' : lastTelegramSection);
@@ -16092,7 +16205,24 @@
         updateBroadcastControls();
       }
     });
-    $('#refresh').addEventListener('click', () => refreshAll({ clearCache: true }));
+    $('#refresh').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
+      button.classList.add('is-refreshing');
+      button.setAttribute('aria-busy', 'true');
+      button.title = 'Refreshing data…';
+      button.setAttribute('aria-label', 'Refreshing data');
+      try {
+        await refreshAll({ clearCache: true });
+      } finally {
+        button.disabled = false;
+        button.classList.remove('is-refreshing');
+        button.removeAttribute('aria-busy');
+        button.title = 'Refresh data';
+        button.setAttribute('aria-label', 'Refresh data');
+      }
+    });
     $('#refresh-scheduled-lessons').addEventListener('click', () =>
       Promise.all([loadScheduledLessons(), loadManualScheduleOptions()]).catch(error =>
         showError(`Could not refresh scheduled lessons: ${error.message}`)));
@@ -16448,7 +16578,8 @@
           cache: 'no-store'
         });
         if (!response.ok) throw new Error(`Could not lock dashboard (${response.status}).`);
-        showAuthenticationScreen(false);
+        if (passwordlessViewerAccess) window.location.replace('/');
+        else showAuthenticationScreen(false);
       } catch (error) {
         showError(error.message);
       }
@@ -17989,8 +18120,23 @@
         });
         const status = await response.json();
         if (!response.ok) throw new Error(status.error || `Could not check dashboard password (${response.status}).`);
-        if (status.authenticated) startDashboard();
-        else showAuthenticationScreen(status.setupRequired);
+        if (status.authenticated) {
+          startDashboard();
+        } else if (passwordlessViewerAccess) {
+          const guestResponse = await fetch('/api/viewer/auth/guest', {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store'
+          });
+          const guestResult = await guestResponse.json();
+          if (!guestResponse.ok) {
+            throw new Error(guestResult.error || `Could not open viewer access (${guestResponse.status}).`);
+          }
+          startDashboard();
+        } else {
+          showAuthenticationScreen(status.setupRequired);
+        }
       } catch (error) {
         showAuthenticationScreen(false);
         $('#auth-error').textContent = error.message;

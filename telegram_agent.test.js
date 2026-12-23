@@ -286,6 +286,10 @@ function privateUpdate({
   };
 }
 
+function getSentMessagesTo(sent, chatId) {
+  return sent.filter(message => String(message.chatId) === String(chatId));
+}
+
 test('Telegram group /lesson sends track options privately without changing lesson progress', async t => {
   const { agent, sent } = createFixture(t);
   const studentKey = 'telegram:-100123:44';
@@ -404,16 +408,17 @@ test('Telegram exposes separate literature and spine lesson tracks without chang
   lessons.standaloneLessons = [spineLesson, videoOnlyLesson, secondSpineLesson];
 
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const privateMessages = () => getSentMessagesTo(sent, '44');
   const studentKey = 'telegram:-100123:44';
   const grammarLessonId = agent.progress[studentKey].currentLessonId;
   assert.equal(grammarLessonId, 'lesson_1');
   assert.equal(agent.progress[studentKey].activeTelegramTrack, 'grammar');
   await agent.handleUpdate(groupUpdate({ text: '/literature' }));
-  assert.equal(sent.at(-3).type, 'video');
-  assert.equal(sent.at(-3).video.toString(), 'literature');
+  assert.equal(privateMessages().at(-2).type, 'video');
+  assert.equal(privateMessages().at(-2).video.toString(), 'literature');
   assert.equal(sent.at(-1).text, 'تمام، بعت ليك الدرس في الخاص. كل التوفيق يا رب!');
   assert.doesNotMatch(sent.map(message => message.text || '').join('\n'), /اختار درس من Treasure Island/);
-  assert.equal(sent.at(-2).text, literatureLesson.taskMessage);
+  assert.equal(privateMessages().at(-1).text, literatureLesson.taskMessage);
   assert.equal(agent.progress[studentKey].activeTelegramTrack, 'literature');
   assert.equal(agent.progress[studentKey].currentLessonId, grammarLessonId);
   assert.equal(agent.progress[studentKey].status, 'awaiting_task');
@@ -429,17 +434,17 @@ test('Telegram exposes separate literature and spine lesson tracks without chang
   assert.equal(sent.filter(message => message.type === 'video').length, 2);
   assert.equal(agent.progress[studentKey].activeTelegramTrack, 'literature');
   await agent.handleUpdate(privateUpdate({ text: '/repeat' }));
-  assert.equal(sent.at(-2).video.toString(), 'literature');
-  assert.equal(sent.at(-1).text, literatureLesson.taskMessage);
+  assert.equal(privateMessages().at(-2).video.toString(), 'literature');
+  assert.equal(privateMessages().at(-1).text, literatureLesson.taskMessage);
 
   await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
   assert.equal(agent.progress[studentKey].telegramLessonTracks.literature.activeLessonId, 'chapter_2');
-  assert.equal(sent.at(-2).video.toString(), 'literature 2');
-  assert.equal(sent.at(-1).text, secondLiteratureLesson.taskMessage);
+  assert.equal(privateMessages().at(-2).video.toString(), 'literature 2');
+  assert.equal(privateMessages().at(-1).text, secondLiteratureLesson.taskMessage);
 
   await agent.handleUpdate(privateUpdate({ text: '/spine' }));
-  assert.equal(sent.at(-2).video.toString(), 'spine');
-  assert.equal(sent.at(-1).text, spineLesson.taskMessage);
+  assert.equal(privateMessages().at(-2).video.toString(), 'spine');
+  assert.equal(privateMessages().at(-1).text, spineLesson.taskMessage);
   assert.equal(agent.progress[studentKey].telegramLessonTracks.literature.activeLessonId, 'chapter_2');
   assert.equal(agent.progress[studentKey].telegramLessonTracks.literature.status, 'awaiting_task');
   assert.equal(agent.progress[studentKey].activeTelegramTrack, 'spine');
@@ -465,12 +470,12 @@ test('Telegram exposes separate literature and spine lesson tracks without chang
   assert.match(sent.at(-1).text, /منتظر إجابتك/);
   assert.equal(agent.progress[studentKey].activeTelegramTrack, 'spine');
   await agent.handleUpdate(privateUpdate({ text: '/repeat' }));
-  assert.equal(sent.at(-2).video.toString(), 'spine');
-  assert.equal(sent.at(-1).text, spineLesson.taskMessage);
+  assert.equal(privateMessages().at(-2).video.toString(), 'spine');
+  assert.equal(privateMessages().at(-1).text, spineLesson.taskMessage);
   await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
   assert.equal(agent.progress[studentKey].telegramLessonTracks.spine.activeLessonId, 'spine_2');
-  assert.equal(sent.at(-2).video.toString(), 'spine 2');
-  assert.equal(sent.at(-1).text, secondSpineLesson.taskMessage);
+  assert.equal(privateMessages().at(-2).video.toString(), 'spine 2');
+  assert.equal(privateMessages().at(-1).text, secondSpineLesson.taskMessage);
   await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
   assert.deepEqual(
     agent.progress[studentKey].telegramLessonTracks.spine.completedLessonIds,
@@ -745,6 +750,82 @@ test('Telegram recovers unchecked submissions saved before the bot stopped', asy
   assert.equal(agent.progress[secondStudentKey].currentLessonId, 'lesson_2');
 });
 
+test('Telegram does not repeatedly recover a saved message that is not a task submission', async t => {
+  let evaluations = 0;
+  const { agent } = createFixture(t, {
+    evaluateTask: async () => {
+      evaluations += 1;
+      return { isTaskSubmission: false };
+    }
+  });
+  const studentKey = 'telegram:-100123:44';
+  const logs = [];
+  agent.logger = { info: message => logs.push(message), error() {} };
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const now = Date.now();
+  agent.progress[studentKey].lastTaskSubmission = {
+    grade: 'grade_3_secondary',
+    lessonId: 'lesson_1',
+    text: 'a saved message that is not an answer',
+    submittedAt: new Date(now - 60_000).toISOString(),
+    checkingStartedAt: new Date(now - 60_000).toISOString(),
+    checkedAt: null
+  };
+  agent.saveProgress();
+
+  await agent.processUncheckedTaskSubmissions({ now });
+  await agent.processUncheckedTaskSubmissions({ now: now + 60 * 60 * 1000 });
+
+  assert.equal(evaluations, 1);
+  assert.ok(Number.isFinite(Date.parse(
+    agent.progress[studentKey].lastTaskSubmission.recoverySkippedAt
+  )));
+  assert.equal(
+    logs.filter(message => message.includes('Rechecking an unchecked saved task submission')).length,
+    1
+  );
+});
+
+test('Telegram backs off unchecked-submission recovery after a grading failure', async t => {
+  let evaluations = 0;
+  const { agent } = createFixture(t, {
+    evaluateTask: async () => {
+      evaluations += 1;
+      if (evaluations === 1) throw new Error('Temporary grader failure');
+      return {
+        isTaskSubmission: true,
+        allCorrect: true,
+        answeredQuestionNumbers: [1],
+        correctQuestionNumbers: [1],
+        uncertainQuestionNumbers: [],
+        incorrectAnswers: []
+      };
+    }
+  });
+  const studentKey = 'telegram:-100123:44';
+  await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const now = Date.now();
+  agent.progress[studentKey].lastTaskSubmission = {
+    grade: 'grade_3_secondary',
+    lessonId: 'lesson_1',
+    text: 'correct answer',
+    submittedAt: new Date(now - 60_000).toISOString(),
+    checkingStartedAt: new Date(now - 60_000).toISOString(),
+    checkedAt: null
+  };
+  agent.saveProgress();
+
+  await agent.processUncheckedTaskSubmissions({ now });
+  await agent.processUncheckedTaskSubmissions({ now: now + 59_999 });
+  assert.equal(evaluations, 1);
+  await agent.processUncheckedTaskSubmissions({ now: now + 60_000 });
+
+  assert.equal(evaluations, 2);
+  assert.ok(Number.isFinite(Date.parse(
+    agent.progress[studentKey].lastTaskSubmission.checkedAt
+  )));
+});
+
 test('Telegram checks a recovered submission that repeats complete questions with verb hints', async t => {
   const { agent, lessonManager } = createFixture(t, {
     evaluateTask: evaluateStudentTask
@@ -804,8 +885,9 @@ test('Telegram lesson questions resume the active lesson from student progress',
   await agent.handleUpdate(privateUpdate({ text: 'وين الحصة؟' }));
 
   assert.equal(sent.filter(message => message.type === 'video').length, 2);
-  assert.equal(sent.at(-2).video.toString(), 'lesson_1');
-  assert.equal(sent.at(-1).text, 'Answer question 1.');
+  const privateMessages = sent.filter(message => message.chatId === '44');
+  assert.equal(privateMessages.at(-2).video.toString(), 'lesson_1');
+  assert.equal(privateMessages.at(-1).text, 'Answer question 1.');
   assert.equal(progress.currentLessonId, 'lesson_1');
   assert.equal(progress.status, 'awaiting_task');
 });
@@ -820,10 +902,103 @@ test('Telegram lesson questions continue to the next lesson when current work is
   await agent.handleUpdate(privateUpdate({ text: 'الدرس وين' }));
 
   assert.equal(sent.filter(message => message.type === 'video').length, 2);
-  assert.equal(sent.at(-2).video.toString(), 'lesson_2');
-  assert.equal(sent.at(-1).text, 'Answer question 2.');
+  const privateMessages = sent.filter(message => message.chatId === '44');
+  assert.equal(privateMessages.at(-2).video.toString(), 'lesson_2');
+  assert.equal(privateMessages.at(-1).text, 'Answer question 2.');
   assert.equal(agent.progress['telegram:-100123:44'].currentLessonId, 'lesson_2');
   assert.equal(agent.progress['telegram:-100123:44'].status, 'awaiting_task');
+});
+
+test('Telegram announces a successfully delivered lesson in the student group with a mention', async t => {
+  const { agent, directory, lessonManager, sent } = createFixture(t);
+  const messagesFile = path.join(directory, 'bot_messages.json');
+  saveBotMessages(listBotMessages(messagesFile).map(message => ({
+    id: message.id,
+    text: message.id === 'telegram_lesson_delivered_group'
+      ? 'Saved template: {{studentMention}} received {{lessonTitle}}.'
+      : message.text
+  })), messagesFile);
+  agent.botMessagesFile = messagesFile;
+  const studentKey = 'telegram:-100123:44';
+  const student = agent.progress[studentKey];
+  student.name = 'Student 44';
+  student.telegramUserId = 44;
+  student.telegramChatId = '-100123';
+  student.grade = 'grade_3_secondary';
+  const lesson = lessonManager.lessonsConfig.grade_3_secondary.lessons[0];
+
+  await agent.deliverLesson(studentKey, student.grade, 0, lesson);
+
+  const announcement = sent.find(message =>
+    message.chatId === '-100123' &&
+    message.entities?.some(entity => entity.type === 'text_mention'));
+  assert.ok(announcement);
+  assert.equal(announcement.text, 'Saved template: Student 44 received Lesson 1.');
+  const mention = announcement.entities.find(entity => entity.type === 'text_mention');
+  assert.equal(announcement.text.slice(mention.offset, mention.offset + mention.length), 'Student 44');
+  assert.deepEqual(mention.user, {
+    id: 44,
+    is_bot: false,
+    first_name: 'Student 44'
+  });
+  assert.equal(
+    getBotMessageSendCounts(agent.botMessageSendCountsFile).telegram_lesson_delivered_group,
+    1
+  );
+  assert.ok(sent.findIndex(message => message.type === 'video') <
+    sent.indexOf(announcement));
+  assert.ok(sent.findIndex(message => message.text === lesson.taskMessage) <
+    sent.indexOf(announcement));
+});
+
+test('Telegram group announcement failures do not undo a successful private lesson delivery', async t => {
+  const { agent, lessonManager, sent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const student = agent.progress[studentKey];
+  student.telegramUserId = 44;
+  student.telegramChatId = '-100123';
+  student.grade = 'grade_3_secondary';
+  const sendMessage = agent.bot.sendMessage;
+  agent.bot.sendMessage = (chatId, ...args) => {
+    if (String(chatId) === '-100123') {
+      throw new Error('Group messages are not allowed');
+    }
+    return sendMessage(chatId, ...args);
+  };
+
+  await assert.doesNotReject(agent.deliverLesson(
+    studentKey,
+    student.grade,
+    0,
+    lessonManager.lessonsConfig.grade_3_secondary.lessons[0]
+  ));
+
+  assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_1');
+  assert.equal(sent.filter(message => message.type === 'video').length, 1);
+  assert.equal(sent.some(message => message.chatId === '-100123'), false);
+});
+
+test('Telegram does not announce a lesson when its private exercise message fails', async t => {
+  const { agent, lessonManager, sent } = createFixture(t);
+  const studentKey = 'telegram:-100123:44';
+  const student = agent.progress[studentKey];
+  student.telegramUserId = 44;
+  student.telegramChatId = '-100123';
+  student.grade = 'grade_3_secondary';
+  agent.bot.sendMessage = async chatId => {
+    if (String(chatId) === '44') throw new Error('Private message failed');
+  };
+
+  await assert.rejects(agent.deliverLesson(
+    studentKey,
+    student.grade,
+    0,
+    lessonManager.lessonsConfig.grade_3_secondary.lessons[0]
+  ), /Private message failed/);
+
+  assert.equal(sent.filter(message => message.type === 'video').length, 1);
+  assert.equal(sent.some(message => message.chatId === '-100123'), false);
+  assert.equal(agent.progress[studentKey].currentLessonId, undefined);
 });
 
 test('Telegram ignores standalone acknowledgments instead of replying or grading them', async t => {
@@ -863,7 +1038,7 @@ test('Telegram does not resend a pending Grammar lesson unless /repeat is reques
 
   await agent.handleUpdate(groupUpdate({ text: '/repeat', messageId: 20 }));
   assert.equal(sent.filter(message => message.type === 'video').length, 2);
-  assert.equal(sent.at(-3).video.toString(), 'lesson_1');
+  assert.equal(sent.at(-4).video.toString(), 'lesson_1');
   assert.equal(sent.at(-1).text, 'تمام، أعدت إرسال الدرس في الخاص.');
 });
 
@@ -1575,7 +1750,7 @@ test('Telegram does not retry lesson uploads to a student without a started priv
   assert.match(failedActivity.retryError, /start a private chat/);
 });
 
-test('Telegram welcomes new group members with a tagged private-chat setup instruction', async t => {
+test('Telegram welcomes new group members with a tagged private lesson setup instruction', async t => {
   const { agent, sent } = createFixture(t, { privateChatStarted: false });
   const joinedAtSeconds = 1_797_000_000;
   await agent.handleUpdate({
@@ -1609,8 +1784,8 @@ test('Telegram welcomes new group members with a tagged private-chat setup instr
   assert.equal(sent[0].replyToMessageId, 91);
   assert.match(sent[0].text, /أهلاً Maha Ahmed/);
   assert.match(sent[0].text, /أمشي للخاص مع @eSchoolsdBot ودوس على زر Start/);
-  assert.match(sent[0].text, /بعد ما تدوس على Start، اكتب \/lesson في قروب الدروس/);
-  assert.match(sent[0].text, /وبرضو ممكن تختار طوالي من الخاص/);
+  assert.match(sent[0].text, /بعد ما تدوس على Start، يمكن إرسال \/lesson في الخاص/);
+  assert.doesNotMatch(sent[0].text, /\/lesson في قروب الدروس/);
   assert.match(sent[0].text, /الدروس كلها حتجيك في الخاص/);
   assert.match(sent[0].text, /\/spine/);
   assert.match(sent[0].text, /\/grammar/);
@@ -1779,14 +1954,25 @@ test('Telegram records group departures and rejoins without resetting lesson pro
   assert.equal(agent.progress['telegram:-100123:99'], undefined);
 });
 
-test('Telegram directs unregistered private contacts to the lessons group without mentioning payment', async t => {
+test('Telegram lets new students start and request lessons privately without a group command', async t => {
   const { agent, sent } = createFixture(t);
 
   await agent.handleUpdate(privateUpdate({ userId: 77, text: '/start' }));
 
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, '77');
-  assert.match(sent[0].text, /\/lesson في قروب الدروس/);
+  assert.match(sent[0].text, /\/lesson هنا في الخاص/);
+  assert.equal(agent.progress['telegram:-100123:77'].grade, 'grade_3_secondary');
+  assert.equal(agent.progress['telegram:-100123:77'].telegramPrivateChatId, '77');
+
+  await agent.handleUpdate(privateUpdate({ userId: 77, text: '/lesson' }));
+
+  assert.ok(sent.some(message =>
+    message.chatId === '77' && message.type === 'video'));
+  assert.ok(sent.some(message =>
+    message.chatId === '77' && message.text === 'Answer question 1.'));
+  assert.ok(sent.every(message =>
+    message.chatId !== '-100123' || !/أرسل .*\/lesson.*قروب/.test(message.text)));
   assert.doesNotMatch(sent[0].text, /17 ألف جنيه سوداني|رقم الحساب|بنكك|الدفع/);
 });
 
@@ -1798,16 +1984,16 @@ test('Telegram ignores casual private messages from unregistered contacts', asyn
   assert.deepEqual(sent, []);
 });
 
-test('Telegram gives unlinked private lesson requests a clear group-registration instruction', async t => {
+test('Telegram tells private lesson requests to start the bot first', async t => {
   const { agent, sent } = createFixture(t);
 
   await agent.handleUpdate(privateUpdate({ userId: 77, text: '/lesson' }));
   await agent.handleUpdate(privateUpdate({ userId: 77, text: '/lesson' }));
 
   assert.equal(sent.length, 2);
-  assert.ok(sent.every(message => /ما اتربط بقروب الدروس/.test(message.text)));
-  assert.ok(sent.every(message => /\/lesson/.test(message.text)));
-  assert.ok(sent.every(message => /الخاص/.test(message.text)));
+  assert.ok(sent.every(message =>
+    /\/start/.test(message.text) && /\/lesson/.test(message.text) && /الخاص/.test(message.text)));
+  assert.ok(sent.every(message => !/في قروب الدروس/.test(message.text)));
   assert.ok(sent.every(message => !/أهلين بيك/.test(message.text)));
 });
 
@@ -1913,8 +2099,8 @@ test('Telegram asks students to start the private chat before sending lessons th
   assert.match(sent.at(-1).text, /\/literature/);
 
   await agent.handleUpdate(privateUpdate({ text: '/grammar' }));
-  assert.deepEqual(sent.slice(-2).map(message => message.type), ['video', 'text']);
-  assert.deepEqual(sent.slice(-2).map(message => message.chatId), ['44', '44']);
+  assert.deepEqual(getSentMessagesTo(sent, '44').slice(-2).map(message => message.type), ['video', 'text']);
+  assert.deepEqual(getSentMessagesTo(sent, '44').slice(-2).map(message => message.chatId), ['44', '44']);
   await agent.handleUpdate(groupUpdate({ text: '/lesson' }));
   assert.match(sent.at(-2).text, /\/literature/);
   assert.match(sent.at(-1).text, /خيارات المسارات في الخاص/);
@@ -2020,6 +2206,7 @@ test('admin lesson delivery fails without uploading when the student has no priv
 
 test('Telegram /lesson does not resend a pending task but /repeat does', async t => {
   const { agent, sent } = createFixture(t);
+  const privateMessages = () => getSentMessagesTo(sent, '44');
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
   sent.length = 0;
 
@@ -2030,13 +2217,13 @@ test('Telegram /lesson does not resend a pending task but /repeat does', async t
   assert.equal(agent.progress['telegram:-100123:44'].currentLessonId, 'lesson_1');
 
   await agent.handleUpdate(privateUpdate({ text: '/repeat', messageId: 19 }));
-  assert.deepEqual(sent.slice(-2).map(message => message.type), ['video', 'text']);
-  assert.equal(sent[0].chatId, '44');
-  assert.equal(sent.at(-2).video.toString(), 'lesson_1');
-  assert.equal(sent.at(-2).replyToMessageId, 19);
-  assert.equal(sent.at(-1).chatId, '44');
-  assert.equal(sent.at(-1).text, 'Answer question 1.');
-  assert.equal(sent.at(-1).replyToMessageId, 19);
+  const privateLessonDelivery = privateMessages().filter(message =>
+    message.type === 'video' || message.text === 'Answer question 1.');
+  assert.deepEqual(privateLessonDelivery.slice(-2).map(message => message.type), ['video', 'text']);
+  assert.equal(privateLessonDelivery.at(-2).video.toString(), 'lesson_1');
+  assert.equal(privateLessonDelivery.at(-2).replyToMessageId, 19);
+  assert.equal(privateLessonDelivery.at(-1).text, 'Answer question 1.');
+  assert.equal(privateLessonDelivery.at(-1).replyToMessageId, 19);
   assert.deepEqual(
     agent.progress['telegram:-100123:44'].telegramChatHistory.map(message => message.role),
     ['student', 'bot', 'bot', 'student', 'bot', 'student', 'bot', 'bot']
@@ -2050,6 +2237,7 @@ test('Telegram /lesson does not resend a pending task but /repeat does', async t
 test('Telegram private /previous and /next navigate lessons and persist lesson history', async t => {
   const { agent, directory, sent } = createFixture(t);
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const privateMessages = () => getSentMessagesTo(sent, '44');
   assert.deepEqual(agent.progress['telegram:-100123:44'].lessonHistory, ['lesson_1']);
 
   await agent.handleUpdate(privateUpdate({ text: '/next', messageId: 20 }));
@@ -2059,14 +2247,14 @@ test('Telegram private /previous and /next navigate lessons and persist lesson h
   assert.equal(student.status, 'awaiting_task');
   assert.equal(student.lessonsCompleted, 0);
   assert.deepEqual(student.lessonHistory, ['lesson_1', 'lesson_2']);
-  assert.deepEqual(sent.slice(-2).map(message => message.type), ['video', 'text']);
-  assert.equal(sent.at(-1).text, 'Answer question 2.');
+  assert.deepEqual(privateMessages().slice(-2).map(message => message.type), ['video', 'text']);
+  assert.equal(privateMessages().at(-1).text, 'Answer question 2.');
 
   await agent.handleUpdate(privateUpdate({ text: '/previous', messageId: 21 }));
   student = agent.progress['telegram:-100123:44'];
   assert.equal(student.currentLessonId, 'lesson_1');
   assert.deepEqual(student.lessonHistory, ['lesson_1', 'lesson_2']);
-  assert.equal(sent.at(-1).text, 'Answer question 1.');
+  assert.equal(privateMessages().at(-1).text, 'Answer question 1.');
 
   await agent.handleUpdate(privateUpdate({ text: '/next', messageId: 22 }));
   student = agent.progress['telegram:-100123:44'];
@@ -2109,8 +2297,9 @@ test('Telegram /next returns to Grammar without discarding a pending Literature 
   assert.equal(student.activeTelegramTrack, 'grammar');
   assert.equal(student.telegramLessonTracks.literature.activeLessonId, 'chapter_1');
   assert.equal(student.telegramLessonTracks.literature.status, 'awaiting_task');
-  assert.equal(sent.at(-2).type, 'video');
-  assert.equal(sent.at(-2).video.toString(), 'lesson_2');
+  const privateMessages = getSentMessagesTo(sent, '44');
+  assert.equal(privateMessages.at(-2).type, 'video');
+  assert.equal(privateMessages.at(-2).video.toString(), 'lesson_2');
 
   const videoCount = sent.filter(message => message.type === 'video').length;
   await agent.handleUpdate(privateUpdate({ text: '/literature' }));
@@ -2177,10 +2366,10 @@ test('Telegram /number privately sends that lesson and makes it active', async t
 
   await agent.handleUpdate(privateUpdate({ text: '/6', messageId: 19 }));
 
-  assert.deepEqual(sent.map(message => message.type), ['video', 'text']);
-  assert.ok(sent.every(message => message.chatId === '44'));
-  assert.equal(sent[0].video.toString(), 'lesson_6');
-  assert.equal(sent[1].text, 'Answer all ten questions.');
+  const privateMessages = sent.filter(message => message.chatId === '44');
+  assert.deepEqual(privateMessages.map(message => message.type), ['video', 'text']);
+  assert.equal(privateMessages[0].video.toString(), 'lesson_6');
+  assert.equal(privateMessages[1].text, 'Answer all ten questions.');
   const progress = agent.progress['telegram:-100123:44'];
   assert.equal(progress.currentLessonId, 'lesson_6');
   assert.equal(progress.currentLessonIndex, 2);
@@ -2535,12 +2724,13 @@ test('Telegram uses admin lesson edits when delivering the next lesson without r
     }
   });
   await agent.handleUpdate(groupUpdate({ text: '/grammar' }));
+  const privateMessages = () => getSentMessagesTo(sent, '44');
   shouldApplyEdit = true;
 
   await agent.handleUpdate(privateUpdate({ text: 'correct answer' }));
 
   assert.equal(agent.progress['telegram:-100123:44'].currentLessonId, 'lesson_2');
-  assert.equal(sent.at(-1).text, 'Updated task from the admin dashboard.');
+  assert.equal(privateMessages().at(-1).text, 'Updated task from the admin dashboard.');
 });
 
 test('Telegram clears previously accepted answers when an active lesson task changes', async t => {
@@ -2655,9 +2845,9 @@ test('admin lesson skip delivers the next Telegram lesson and updates progress a
   assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_2');
   assert.equal(agent.progress[studentKey].currentLessonIndex, 1);
   assert.equal(agent.progress[studentKey].status, 'awaiting_task');
-  assert.deepEqual(sent.slice(-2).map(message =>
+  const privateMessages = getSentMessagesTo(sent, '44');
+  assert.deepEqual(privateMessages.slice(-2).map(message =>
     message.type === 'video' ? 'video' : message.text), ['video', 'Answer question 2.']);
-  assert.ok(sent.slice(-2).every(message => message.chatId === '44'));
   assert.equal(lessonSkipQueue.latestForStudent(studentKey).status, 'sent');
   assert.equal(lessonSkipQueue.read().find(item => item.id === created.request.id).status, 'sent');
 });
@@ -2692,9 +2882,9 @@ test('admin can send any configured Telegram lesson and make it active for the s
   assert.equal(agent.progress[studentKey].currentLessonId, 'lesson_3');
   assert.equal(agent.progress[studentKey].currentLessonIndex, 2);
   assert.equal(agent.progress[studentKey].status, 'awaiting_task');
-  assert.deepEqual(sent.slice(-2).map(message =>
+  const privateMessages = getSentMessagesTo(sent, '44');
+  assert.deepEqual(privateMessages.slice(-2).map(message =>
     message.type === 'video' ? 'video' : message.text), ['video', 'Answer question 3.']);
-  assert.ok(sent.slice(-2).every(message => message.chatId === '44'));
   assert.equal(lessonSkipQueue.read().find(item => item.id === request.id).status, 'sent');
 });
 
@@ -2725,7 +2915,8 @@ test('admin can send a first Telegram lesson before the student has a current le
   });
   await agent.processPendingLessonSkips();
 
-  assert.deepEqual(sent.slice(-2).map(message =>
+  const privateMessages = getSentMessagesTo(sent, '44');
+  assert.deepEqual(privateMessages.slice(-2).map(message =>
     message.type === 'video' ? 'video' : message.text), [
     'video',
     'Answer question 1.'
@@ -2779,7 +2970,8 @@ test('admin can send Literature and SPINE lessons from their Telegram tracks', a
 
     await agent.processPendingLessonSkips();
 
-    assert.deepEqual(sent.slice(-2).map(message =>
+    const privateMessages = getSentMessagesTo(sent, '44');
+    assert.deepEqual(privateMessages.slice(-2).map(message =>
       message.type === 'video' ? 'video' : message.text), ['video', answer]);
     assert.equal(agent.progress[studentKey].activeTelegramTrack, track);
     assert.equal(lessonSkipQueue.read().find(item => item.id === request.id).status, 'sent');
@@ -3085,10 +3277,11 @@ test('Telegram flags a failed correction without revealing the answer', async t 
   assert.equal(agent.progress['telegram:-100123:44'].lessonsCompleted, 1);
   assert.deepEqual(agent.progress['telegram:-100123:44'].resolvedQuestionNumbers, []);
   assert.deepEqual(agent.progress['telegram:-100123:44'].retryQuestionNumbers, []);
-  assert.doesNotMatch(sent.at(-3).text, /الإجابة الصحيحة|goes/);
-  assert.match(sent.at(-3).text, /لسه محتاج تصحيح بعد المحاولة التانية/);
-  assert.equal(sent.at(-2).type, 'video');
-  assert.equal(sent.at(-1).text, 'Answer question 2.');
+  const privateMessages = getSentMessagesTo(sent, '44');
+  assert.doesNotMatch(privateMessages.at(-3).text, /الإجابة الصحيحة|goes/);
+  assert.match(privateMessages.at(-3).text, /لسه محتاج تصحيح بعد المحاولة التانية/);
+  assert.equal(privateMessages.at(-2).type, 'video');
+  assert.equal(privateMessages.at(-1).text, 'Answer question 2.');
 });
 
 test('Telegram advances after a second wrong answer even when other questions are unanswered', async t => {
@@ -3125,12 +3318,13 @@ test('Telegram advances after a second wrong answer even when other questions ar
   assert.equal(agent.progress['telegram:-100123:44'].currentLessonId, 'lesson_2');
   assert.equal(agent.progress['telegram:-100123:44'].lessonsCompleted, 1);
   assert.equal(agent.progress['telegram:-100123:44'].status, 'awaiting_task');
-  assert.doesNotMatch(sent.at(-3).text, /الإجابة الصحيحة|studies/);
-  assert.match(sent.at(-3).text, /لسه محتاج تصحيح بعد المحاولة التانية/);
-  assert.match(sent.at(-3).text, /بعد المحاولة التانية/);
-  assert.doesNotMatch(sent.at(-3).text, /الأسئلة المحتاجة تصحيح أو إجابة/);
-  assert.equal(sent.at(-2).type, 'video');
-  assert.equal(sent.at(-1).text, 'Answer question 2.');
+  const privateMessages = getSentMessagesTo(sent, '44');
+  assert.doesNotMatch(privateMessages.at(-3).text, /الإجابة الصحيحة|studies/);
+  assert.match(privateMessages.at(-3).text, /لسه محتاج تصحيح بعد المحاولة التانية/);
+  assert.match(privateMessages.at(-3).text, /بعد المحاولة التانية/);
+  assert.doesNotMatch(privateMessages.at(-3).text, /الأسئلة المحتاجة تصحيح أو إجابة/);
+  assert.equal(privateMessages.at(-2).type, 'video');
+  assert.equal(privateMessages.at(-1).text, 'Answer question 2.');
 });
 
 test('students marked complete can receive lessons added to the curriculum later', async t => {
@@ -3159,10 +3353,15 @@ test('students marked complete can receive lessons added to the curriculum later
 
   assert.equal(agent.progress['telegram:-100123:44'].currentLessonId, 'lesson_3');
   assert.equal(agent.progress['telegram:-100123:44'].status, 'awaiting_task');
-  assert.deepEqual(sent.map(message => message.chatId), ['44', '44', '-100123']);
+  assert.deepEqual(sent.map(message => message.chatId), ['44', '44', '-100123', '-100123']);
   assert.deepEqual(
     sent.map(message => message.type === 'video' ? 'video' : message.text),
-    ['video', 'Answer question 3.', 'تمام، رديت عليك في الخاص. يرجى مراجعة المحادثة هناك، كل التوفيق يا رب.']
+    [
+      'video',
+      'Answer question 3.',
+      '📚 اتبعت حصة «Lesson 3» في الخاص لـ Student 44. يرجى فتح الخاص مع البوت وابدأ الحل، وبالتوفيق!',
+      'تمام، رديت عليك في الخاص. يرجى مراجعة المحادثة هناك، كل التوفيق يا رب.'
+    ]
   );
 });
 
@@ -3190,7 +3389,12 @@ test('Telegram /lesson resumes from saved lesson index when the lesson ID is mis
   assert.equal(agent.progress['telegram:-100123:44'].currentLessonId, 'lesson_3');
   assert.deepEqual(
     sent.map(message => message.type === 'video' ? message.video.toString() : message.text),
-    ['lesson_3', 'Answer question 3.', 'تمام، رديت عليك في الخاص. يرجى مراجعة المحادثة هناك، كل التوفيق يا رب.']
+    [
+      'lesson_3',
+      'Answer question 3.',
+      '📚 اتبعت حصة «Lesson 3» في الخاص لـ Student 44. يرجى فتح الخاص مع البوت وابدأ الحل، وبالتوفيق!',
+      'تمام، رديت عليك في الخاص. يرجى مراجعة المحادثة هناك، كل التوفيق يا رب.'
+    ]
   );
 });
 
@@ -3500,13 +3704,13 @@ test('Telegram does not remind students who submitted or received a newer lesson
   student.deliveredAt = new Date(Date.now() - 9 * 60 * 60 * 1000).toISOString();
   student.status = 'awaiting_reattempt';
   await agent.processDueLessonAnswerReminders();
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
 
   student.status = 'awaiting_task';
   student.currentLessonId = 'lesson_2';
   student.deliveredAt = new Date().toISOString();
   await agent.processDueLessonAnswerReminders();
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
 });
 
 test('Telegram logs matching group messages when a student has no active lesson', async t => {
@@ -3641,6 +3845,7 @@ test('Telegram polling persists the next offset after processing updates', async
   const controller = new AbortController();
   const received = [];
   const activeDetails = [];
+  const pollingHealth = [];
   const logs = [];
   let taskRecoveryCalled = false;
   let pollCount = 0;
@@ -3669,12 +3874,15 @@ test('Telegram polling persists the next offset after processing updates', async
     offsetFile,
     updateQueue,
     signal: controller.signal,
+    onPollingStatus: status => pollingHealth.push(status),
     logger: { info: message => logs.push(message), error() {} }
   });
 
   assert.deepEqual(received, [21, 22]);
   assert.deepEqual(activeDetails, ['Onboarding 1 new student', 'Onboarding 1 new student']);
   assert.equal(taskRecoveryCalled, false);
+  assert.ok(pollingHealth.some(status => status.lastUpdateReceivedAt));
+  assert.ok(pollingHealth.some(status => status.lastUpdateProcessedAt));
   assert.ok(logs.some(message => /Telegram returned 2 update/.test(message)));
   assert.ok(logs.some(message => /shutdown signal received: yes/.test(message)));
   assert.equal(loadTelegramUpdateOffset(offsetFile), 23);
@@ -4135,15 +4343,26 @@ test('Telegram agent status persists connection, heartbeat, and last-connected t
   const connected = writeTelegramAgentStatus('connected', {
     filePath: statusFile,
     botUsername: 'lesson_bot',
-    lastConnectedAt: '2026-10-22T00:00:00.000Z'
+    lastConnectedAt: '2026-10-22T00:00:00.000Z',
+    polling: {
+      lastSuccessfulPollAt: '2026-10-22T00:01:00.000Z',
+      lastPollUpdateCount: 2,
+      idleRecoveryRunning: true
+    }
   });
   assert.equal(connected.connectionState, 'connected');
   assert.equal(connected.botUsername, 'lesson_bot');
   assert.equal(readTelegramAgentStatus(statusFile).lastConnectedAt, '2026-10-22T00:00:00.000Z');
 
-  const disconnected = writeTelegramAgentStatus('disconnected', { filePath: statusFile });
+  const disconnected = writeTelegramAgentStatus('disconnected', {
+    filePath: statusFile,
+    polling: { idleRecoveryRunning: false }
+  });
   assert.equal(disconnected.connectionState, 'disconnected');
   assert.equal(disconnected.lastConnectedAt, connected.lastConnectedAt);
+  assert.equal(disconnected.polling.lastSuccessfulPollAt, '2026-10-22T00:01:00.000Z');
+  assert.equal(disconnected.polling.lastPollUpdateCount, 2);
+  assert.equal(disconnected.polling.idleRecoveryRunning, false);
   assert.ok(Date.parse(disconnected.updatedAt) >= Date.parse(connected.updatedAt));
 });
 
@@ -4171,6 +4390,7 @@ test('Telegram polling reports connecting, retrying, connected, and disconnected
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const controller = new AbortController();
   const states = [];
+  const pollingHealth = [];
   let pollCount = 0;
 
   await startTelegramPolling({
@@ -4191,8 +4411,14 @@ test('Telegram polling reports connecting, retrying, connected, and disconnected
     signal: controller.signal,
     retryDelayMs: 0,
     onStatus: state => states.push(state),
+    onPollingStatus: status => pollingHealth.push(status),
     logger: { info() {}, error() {} }
   });
 
   assert.deepEqual(states, ['connecting', 'retrying', 'connected', 'disconnected']);
+  assert.equal(pollingHealth.some(status => status.lastPollError === 'temporary failure'), true);
+  assert.equal(pollingHealth.at(-1).pollInProgress, false);
+  assert.equal(pollingHealth.at(-1).lastPollUpdateCount, 0);
+  assert.ok(Date.parse(pollingHealth.at(-1).lastSuccessfulPollAt));
+  assert.equal(pollingHealth.at(-1).lastPollError, '');
 });

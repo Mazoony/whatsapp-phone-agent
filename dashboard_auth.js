@@ -145,6 +145,10 @@ export class DashboardAuth {
     }
 
     this.loginAttempts.delete(key);
+    return this.createSession(now);
+  }
+
+  createSession(now = Date.now()) {
     const token = randomBytes(32).toString('base64url');
     this.sessions.set(token, now + SESSION_TTL_MS);
     return { ok: true, token, maxAge: SESSION_TTL_MS / 1000 };

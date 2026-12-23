@@ -20,6 +20,7 @@ export function writeTelegramAgentStatus(
     filePath = TELEGRAM_AGENT_STATUS_FILE,
     botUsername,
     lastConnectedAt,
+    polling,
     logger = console
   } = {}
 ) {
@@ -40,10 +41,20 @@ export function writeTelegramAgentStatus(
   const username = botUsername === undefined
     ? previous?.botUsername || ''
     : botUsername;
+  const pollingStatus = {
+    ...(previous?.polling && typeof previous.polling === 'object' &&
+        !Array.isArray(previous.polling)
+      ? previous.polling
+      : {}),
+    ...(polling && typeof polling === 'object' && !Array.isArray(polling)
+      ? polling
+      : {})
+  };
   const status = {
     connectionState,
     botUsername: typeof username === 'string' ? username : '',
     lastConnectedAt: connectedAt,
+    polling: pollingStatus,
     processId: process.pid,
     updatedAt: new Date().toISOString()
   };

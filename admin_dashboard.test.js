@@ -126,6 +126,8 @@ test('dashboard reads and saves editable bot message templates', async t => {
   const catalog = await response.json();
   assert.ok(catalog.messages.length > 10);
   assert.ok(catalog.messages.some(message => message.id === 'telegram_help'));
+  assert.ok(catalog.messages.some(message =>
+    message.id === 'telegram_lesson_delivered_group'));
   assert.equal(catalog.sendCounts.telegram_help, 0);
 
   const editedMessages = listBotMessages(filePath).map(message => ({
@@ -4225,6 +4227,75 @@ test('Es contacts API does not treat student-reported claims as confirmed paymen
   }
 });
 
+test('Telegram progress includes validated motivation reminder settings and send dates', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'telegram-motivation-dashboard-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const progressFile = path.join(directory, 'telegram_progress.json');
+  const lessonsFile = path.join(directory, 'lessons.json');
+  fs.writeFileSync(progressFile, JSON.stringify({
+    'telegram:-1001:10': {
+      name: 'Telegram learner',
+      grade: 'grade_3_secondary',
+      telegramChatId: '-1001',
+      telegramUserId: 10,
+      currentLessonId: 'lesson_1',
+      status: 'awaiting_task',
+      weeklyLessonGoal: 3,
+      dailyMotivationReminderTime: '18:30',
+      dailyMotivationReminderSentFor: '2026-10-25',
+      weeklyGoalMessageSentFor: '2026-10-19'
+    },
+    'telegram:-1001:11': {
+      name: 'Learner with invalid reminder preferences',
+      grade: 'grade_3_secondary',
+      telegramChatId: '-1001',
+      telegramUserId: 11,
+      currentLessonId: 'lesson_1',
+      status: 'awaiting_task',
+      weeklyLessonGoal: 12,
+      dailyMotivationReminderTime: '25:80',
+      dailyMotivationReminderSentFor: '2026-02-31',
+      weeklyGoalMessageSentFor: 'not-a-date'
+    }
+  }));
+  fs.writeFileSync(lessonsFile, JSON.stringify({
+    grade_3_secondary: {
+      name: 'Third Secondary',
+      lessons: [{ id: 'lesson_1', title: 'Lesson One' }]
+    }
+  }));
+  const server = createAdminDashboardServer({
+    telegramProgressFile: progressFile,
+    lessonsFile
+  });
+  t.after(async () => {
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+  const response = await fetch(
+    `http://127.0.0.1:${server.address().port}/api/admin/telegram-progress?timeZone=UTC`
+  );
+  assert.equal(response.status, 200);
+  const { students } = await response.json();
+  assert.deepEqual({
+    weeklyLessonGoal: students[0].weeklyLessonGoal,
+    dailyMotivationReminderTime: students[0].dailyMotivationReminderTime,
+    dailyMotivationReminderSentFor: students[0].dailyMotivationReminderSentFor,
+    weeklyGoalMessageSentFor: students[0].weeklyGoalMessageSentFor
+  }, {
+    weeklyLessonGoal: 3,
+    dailyMotivationReminderTime: '18:30',
+    dailyMotivationReminderSentFor: '2026-10-25',
+    weeklyGoalMessageSentFor: '2026-10-19'
+  });
+  const invalidPreferencesStudent = students.find(student => student.jid === 'telegram:-1001:11');
+  assert.equal(invalidPreferencesStudent.weeklyLessonGoal, null);
+  assert.equal(invalidPreferencesStudent.dailyMotivationReminderTime, null);
+  assert.equal(invalidPreferencesStudent.dailyMotivationReminderSentFor, null);
+  assert.equal(invalidPreferencesStudent.weeklyGoalMessageSentFor, null);
+});
+
 test('dashboard lists and reviews rolling student payment-ledger records', async t => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-payment-ledger-test-'));
   t.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
@@ -4867,14 +4938,27 @@ test('Telegram agent status requires a fresh heartbeat and is exposed through th
     connectionState: 'connected',
     botUsername: 'lesson_bot',
     lastConnectedAt: new Date(now - 60_000).toISOString(),
-    updatedAt: new Date(now - 5_000).toISOString()
+    updatedAt: new Date(now - 5_000).toISOString(),
+    polling: {
+      pollInProgress: true,
+      pollStartedAt: new Date(now - 1_000).toISOString(),
+      lastSuccessfulPollAt: new Date(now - 2_000).toISOString(),
+      lastPollUpdateCount: 1,
+      lastUpdateReceivedAt: new Date(now - 2_000).toISOString(),
+      lastUpdateProcessedAt: new Date(now - 3_000).toISOString(),
+      idleRecoveryRunning: false,
+      lastIdleRecoveryAt: new Date(now - 4_000).toISOString(),
+      lastPollError: '',
+      lastIdleRecoveryError: ''
+    }
   };
   assert.deepEqual(getDashboardTelegramAgentStatus(connectedStatus, now), {
     connectionState: 'connected',
     connected: true,
     botUsername: 'lesson_bot',
     lastConnectedAt: connectedStatus.lastConnectedAt,
-    lastHeartbeatAt: connectedStatus.updatedAt
+    lastHeartbeatAt: connectedStatus.updatedAt,
+    polling: connectedStatus.polling
   });
   assert.equal(getDashboardTelegramAgentStatus({
     ...connectedStatus,
@@ -4906,7 +4990,8 @@ test('Telegram agent status requires a fresh heartbeat and is exposed through th
       connected: true,
       botUsername: 'lesson_bot',
       lastConnectedAt: connectedStatus.lastConnectedAt,
-      lastHeartbeatAt: connectedStatus.updatedAt
+      lastHeartbeatAt: connectedStatus.updatedAt,
+      polling: connectedStatus.polling
     });
   } finally {
     await new Promise(resolve => server.close(resolve));

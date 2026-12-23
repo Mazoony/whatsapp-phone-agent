@@ -108,12 +108,27 @@ const TELEGRAM_TRACK_SELECTION_SETTLE_MS = 1000;
 const TELEGRAM_UPDATE_CONCURRENCY = 5;
 const TELEGRAM_CHAT_HISTORY_LIMIT = 200;
 const TELEGRAM_LESSON_CAMPAIGN_SEND_INTERVAL_MS = 5_000;
+const UNCHECKED_SUBMISSION_RECOVERY_BASE_DELAY_MS = 60_000;
+const UNCHECKED_SUBMISSION_RECOVERY_MAX_DELAY_MS = 60 * 60 * 1000;
 const IGNORED_TELEGRAM_USER_IDS = new Set(['6413779313']);
 const LONG_POLL_SECONDS = 25;
 const NETWORK_TIMEOUT_MS = 35_000;
 const TELEGRAM_UPLOAD_TIMEOUT_MS = 180_000;
 const POLL_RETRY_DELAY_MS = 5_000;
 const RENAME_RETRY_DELAYS_MS = [10, 25, 50, 100];
+
+function isUncheckedSubmissionRecoveryCoolingDown(submission, now) {
+  const attemptedAt = Date.parse(submission?.recoveryAttemptedAt || '');
+  const attemptCount = Number.isSafeInteger(submission?.recoveryAttemptCount)
+    ? Math.max(0, submission.recoveryAttemptCount)
+    : 0;
+  if (!Number.isFinite(attemptedAt) || attemptCount === 0) return false;
+  const delay = Math.min(
+    UNCHECKED_SUBMISSION_RECOVERY_BASE_DELAY_MS * 2 ** Math.min(attemptCount - 1, 10),
+    UNCHECKED_SUBMISSION_RECOVERY_MAX_DELAY_MS
+  );
+  return now - attemptedAt < delay;
+}
 
 function saveJsonAtomically(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -1670,6 +1685,55 @@ export class TelegramLessonAgent {
     state.activeTelegramTrack = track;
     delete state.pendingTelegramLessonTrack;
     this.saveProgress();
+    await this.announceTelegramLessonDelivery(studentKey, lesson);
+  }
+
+  async announceTelegramLessonDelivery(studentKey, lesson) {
+    const student = this.progress[studentKey];
+    if (!student || !Number.isSafeInteger(student.telegramUserId)) return;
+    const knownGroupId = String(student.telegramChatId || '');
+    const groupId = this.groupGrades.get(knownGroupId) === student.grade
+      ? knownGroupId
+      : [...this.groupGrades.entries()]
+        .find(([, grade]) => grade === student.grade)?.[0];
+    if (!groupId) return;
+
+    const username = typeof student.telegramUsername === 'string' &&
+      /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(student.telegramUsername)
+      ? student.telegramUsername
+      : '';
+    const studentName = typeof student.name === 'string' && student.name.trim()
+      ? student.name.trim()
+      : username || `Student ${student.telegramUserId}`;
+    const mentionText = username ? `@${username}` : studentName;
+    const text = getBotMessage('telegram_lesson_delivered_group', {
+      lessonTitle: lesson.title || lesson.id,
+      studentMention: mentionText
+    }, this.botMessagesFile);
+    const mentionOffset = text.indexOf(mentionText);
+    const mention = username
+      ? {
+          type: 'mention',
+          offset: mentionOffset,
+          length: mentionText.length
+        }
+      : {
+          type: 'text_mention',
+          offset: mentionOffset,
+          length: mentionText.length,
+          user: {
+            id: student.telegramUserId,
+            is_bot: false,
+            first_name: studentName
+          }
+        };
+    try {
+      await this.bot.sendMessage(groupId, text, undefined, [mention]);
+    } catch (error) {
+      this.logger.error(
+        `[Telegram] Could not announce lesson delivery for ${studentKey}: ${error.message}`
+      );
+    }
   }
 
   recordStudentCommand(studentKey, text) {
@@ -1757,6 +1821,35 @@ export class TelegramLessonAgent {
         Date.parse(left[1].lastTelegramGroupActivityAt || left[1].lastActivityAt || ''))[0] || null;
   }
 
+  registerPrivateTelegramStudent(message) {
+    const groupId = this.groupId ||
+      (this.groupGrades.size === 1 ? this.groupGrades.keys().next().value : '');
+    const grade = this.groupGrades.get(groupId);
+    const userId = message.from?.id;
+    const privateChatId = message.chat?.id;
+    if (!groupId || !grade ||
+        !Number.isSafeInteger(userId) ||
+        !Number.isSafeInteger(privateChatId)) {
+      return null;
+    }
+
+    const studentKey = getProgressKey(groupId, userId);
+    const previous = this.progress[studentKey] || {};
+    const student = {
+      ...previous,
+      grade: previous.grade || grade,
+      status: previous.status || 'awaiting_content',
+      telegramChatId: groupId,
+      telegramUserId: userId,
+      telegramUsername: message.from.username || previous.telegramUsername || '',
+      telegramPrivateChatId: String(privateChatId),
+      name: previous.name || getStudentName(message.from)
+    };
+    this.progress[studentKey] = student;
+    this.saveProgress();
+    return [studentKey, student];
+  }
+
   recordLatestStudentMessage(studentKey, message, initialState = {}) {
     const state = this.progress[studentKey] || {
       ...initialState,
@@ -1782,7 +1875,10 @@ export class TelegramLessonAgent {
       this.logger.info('[Telegram] A recipient resumed the private chat; private messaging is re-enabled.');
     }
     const text = typeof message.text === 'string' ? message.text.trim() : '';
-    const found = this.findTelegramStudent(userId);
+    let found = this.findTelegramStudent(userId);
+    if (!found && /^\/start(?:@[a-z0-9_]+)?(?:\s|$)/i.test(text)) {
+      found = this.registerPrivateTelegramStudent(message);
+    }
     if (found) this.recordStudentCommand(found[0], text);
     if (found && text) this.recordTelegramChatMessage(found[0], 'student', text);
     if (isHelpCommand(text)) {
@@ -3022,7 +3118,7 @@ export class TelegramLessonAgent {
     return this.lessonSkipQueue.recoverProcessing();
   }
 
-  async processUncheckedTaskSubmissions({ limit = Infinity } = {}) {
+  async processUncheckedTaskSubmissions({ limit = Infinity, now = Date.now() } = {}) {
     let processed = 0;
     for (const [studentKey, state] of Object.entries(this.progress)) {
       if (processed >= limit) break;
@@ -3037,6 +3133,8 @@ export class TelegramLessonAgent {
       );
       if (!submission ||
           Number.isFinite(Date.parse(submission.checkedAt || '')) ||
+          Number.isFinite(Date.parse(submission.recoverySkippedAt || '')) ||
+          isUncheckedSubmissionRecoveryCoolingDown(submission, now) ||
           !['awaiting_task', 'awaiting_reattempt'].includes(taskProgress?.status) ||
           !state.telegramPrivateChatId ||
           submission.grade !== state.grade ||
@@ -3053,7 +3151,6 @@ export class TelegramLessonAgent {
 
       try {
         await this.runStudentOperation(studentKey, async () => {
-          processed += 1;
           this.lessonManager.refreshLessonsConfig?.();
           const currentState = this.progress[studentKey];
           const currentSubmission = currentState?.lastTaskSubmission;
@@ -3064,10 +3161,19 @@ export class TelegramLessonAgent {
             ? currentState?.currentLessonId
             : currentTaskProgress?.activeLessonId;
           if (currentSubmission !== submission ||
+              Number.isFinite(Date.parse(currentSubmission.recoverySkippedAt || '')) ||
+              isUncheckedSubmissionRecoveryCoolingDown(currentSubmission, now) ||
               currentLessonId !== submission.lessonId ||
               !['awaiting_task', 'awaiting_reattempt'].includes(currentTaskProgress?.status)) {
             return;
           }
+          currentSubmission.recoveryAttemptCount =
+            (Number.isSafeInteger(currentSubmission.recoveryAttemptCount)
+              ? currentSubmission.recoveryAttemptCount
+              : 0) + 1;
+          currentSubmission.recoveryAttemptedAt = new Date(now).toISOString();
+          this.saveProgress();
+          processed += 1;
           this.logger.info(`[Telegram] Rechecking an unchecked saved task submission for ${studentKey}.`);
           await this.gradeSubmission({
             chatId: String(currentState.telegramPrivateChatId),
@@ -3076,6 +3182,7 @@ export class TelegramLessonAgent {
             messageId: submission.messageId,
             submission: submission.text,
             recordSubmission: false,
+            isRecovery: true,
             expectedTrack: currentTrack,
             expectedLessonId: submission.lessonId,
             expectedTaskVersion: submission.taskVersion
@@ -3818,6 +3925,7 @@ export class TelegramLessonAgent {
     if (isVideoOnly) this.recordLessonCompletion(updatedProgress, lesson.id);
     this.progress[studentKey] = updatedProgress;
     this.saveProgress();
+    await this.announceTelegramLessonDelivery(studentKey, lesson);
     if (isVideoOnly) {
       await this.sendLessonCompletionMilestones(deliveryChatId, studentKey, updatedProgress);
     }
@@ -4046,6 +4154,7 @@ export class TelegramLessonAgent {
     manualReview = false,
     teacherApprovedQuestionNumbers = [],
     recordSubmission = true,
+    isRecovery = false,
     expectedTrack = null,
     expectedLessonId = null,
     expectedTaskVersion = null
@@ -4267,6 +4376,14 @@ export class TelegramLessonAgent {
             taskProgress.status === 'awaiting_reattempt' ? 'retry_needed' : 'in_progress';
         }
         this.saveProgress();
+      } else if (isRecovery &&
+          state.lastTaskSubmission?.text === submission &&
+          state.lastTaskSubmission.lessonId === lesson.id) {
+        state.lastTaskSubmission.recoverySkippedAt = new Date().toISOString();
+        this.saveProgress();
+        this.logger.info(
+          `[Telegram] Stopped recovering ${studentKey}; the saved message was not recognized as a task submission.`
+        );
       }
       return false;
     }
@@ -4613,10 +4730,14 @@ export async function startTelegramPolling({
   signal,
   logger = console,
   retryDelayMs = POLL_RETRY_DELAY_MS,
-  onStatus = () => {}
+  onStatus = () => {},
+  onPollingStatus = () => {}
 }) {
   if (typeof onStatus !== 'function') {
     throw new TypeError('Telegram polling status callback must be a function.');
+  }
+  if (typeof onPollingStatus !== 'function') {
+    throw new TypeError('Telegram polling health callback must be a function.');
   }
   let offset = loadTelegramUpdateOffset(offsetFile);
   onStatus('connecting');
@@ -4672,6 +4793,7 @@ export async function startTelegramPolling({
             entry.update,
             detail => updateQueue.updateActiveDetails(entry, detail)
           );
+          onPollingStatus({ lastUpdateProcessedAt: new Date().toISOString() });
         } catch (error) {
           if (updateQueue.isTrackSelection(entry)) {
             const retry = updateQueue.retryTrackCommand(entry);
@@ -4708,24 +4830,39 @@ export async function startTelegramPolling({
     }
     if (Date.now() - idleSince < 1000) return;
     idleRecoveryRunning = true;
+    onPollingStatus({ idleRecoveryRunning: true, lastIdleRecoveryError: '' });
     agent.processUncheckedTaskSubmissions?.({ limit: 1 })
-      .catch(error =>
-        logger.error(`[Telegram] Idle task recovery failed: ${error.message}`))
+      .then(() => onPollingStatus({ lastIdleRecoveryAt: new Date().toISOString() }))
+      .catch(error => {
+        logger.error(`[Telegram] Idle task recovery failed: ${error.message}`);
+        onPollingStatus({ lastIdleRecoveryError: error.message });
+      })
       .finally(() => {
         idleRecoveryRunning = false;
         idleSince = null;
+        onPollingStatus({ idleRecoveryRunning: false });
       });
   }, 200);
   try {
     while (!signal?.aborted && !updateWorkerError) {
       let updates;
       pollRequestInProgress = true;
+      const pollStartedAt = new Date().toISOString();
+      onPollingStatus({ pollInProgress: true, pollStartedAt, lastPollError: '' });
       try {
         updates = await api.getUpdates(offset);
       } catch (error) {
-        if (signal?.aborted) break;
         pollRequestInProgress = false;
+        if (signal?.aborted) {
+          onPollingStatus({ pollInProgress: false, pollStartedAt: null });
+          break;
+        }
         latestPollWasEmpty = false;
+        onPollingStatus({
+          pollInProgress: false,
+          pollStartedAt: null,
+          lastPollError: error.message
+        });
         onStatus('retrying');
         logger.error(`[Telegram] Polling failed: ${error.message}`);
         await new Promise(resolve => setTimeout(resolve, retryDelayMs));
@@ -4734,8 +4871,22 @@ export async function startTelegramPolling({
       pollRequestInProgress = false;
 
       if (!Array.isArray(updates)) {
+        onPollingStatus({
+          pollInProgress: false,
+          pollStartedAt: null,
+          lastPollError: 'Telegram getUpdates returned an invalid update list.'
+        });
         throw new Error('Telegram getUpdates returned an invalid update list.');
       }
+      const successfulPollAt = new Date().toISOString();
+      onPollingStatus({
+        pollInProgress: false,
+        pollStartedAt: null,
+        lastSuccessfulPollAt: successfulPollAt,
+        lastPollUpdateCount: updates.length,
+        ...(updates.length ? { lastUpdateReceivedAt: successfulPollAt } : {}),
+        lastPollError: ''
+      });
       onStatus('connected');
       logger.info(`[Telegram] Poll request completed; Telegram returned ${updates.length} update(s).`);
       latestPollWasEmpty = updates.length === 0;
@@ -4769,6 +4920,13 @@ async function runTelegramAgent() {
   let connectionState = 'connecting';
   let lastConnectedAt;
   let botUsername = '';
+  let pollingHealth = {
+    pollInProgress: false,
+    idleRecoveryRunning: false
+  };
+  const reportPollingHealth = update => {
+    pollingHealth = { ...pollingHealth, ...update };
+  };
   const reportStatus = nextState => {
     const wasConnected = connectionState === 'connected';
     connectionState = nextState;
@@ -4778,7 +4936,8 @@ async function runTelegramAgent() {
     try {
       writeTelegramAgentStatus(nextState, {
         botUsername,
-        lastConnectedAt
+        lastConnectedAt,
+        polling: pollingHealth
       });
     } catch (error) {
       console.error('[Telegram Status] Could not update Telegram connection status:', error.message);
@@ -4822,7 +4981,8 @@ async function runTelegramAgent() {
       api,
       agent,
       signal: controller.signal,
-      onStatus: reportStatus
+      onStatus: reportStatus,
+      onPollingStatus: reportPollingHealth
     });
   } finally {
     clearInterval(heartbeatTimer);

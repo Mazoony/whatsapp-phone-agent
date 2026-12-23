@@ -16,7 +16,7 @@ export const BOT_MESSAGE_DEFINITIONS = [
 
 • أول مرة: افتح المحادثة الخاصة مع @eSchoolsdBot واضغط Start.
 
-• في قروب الدروس أرسل /lesson عشان توصلك خيارات المسارات في الخاص. اختار المسار بإرسال الأمر في الخاص: /grammar للقواعد، /spine لدروس SPINE، أو /literature لفصول Treasure Island.
+• بعد ما تضغط Start، أرسل /lesson في الخاص عشان تبدأ أو تواصل دروسك. أو اختار المسار بإرسال الأمر في الخاص: /grammar للقواعد، /spine لدروس SPINE، أو /literature لفصول Treasure Island.
 
 • أرسل إجابات التمرين كنص في الخاص. لو في إجابات محتاجة تصحيح، حأحدد أرقام الأسئلة البتحتاج تعيدها.
 
@@ -45,7 +45,7 @@ export const BOT_MESSAGE_DEFINITIONS = [
 
 عشان تبدأ الدروس:
 ١. أمشي للخاص مع @eSchoolsdBot ودوس على زر Start.
-٢. بعد ما تدوس على Start، اكتب /lesson في قروب الدروس، وحتجيك خيارات المسارات في الخاص. وبرضو ممكن تختار طوالي من الخاص:
+٢. بعد ما تدوس على Start، أرسل /lesson في الخاص عشان تبدأ دروسك، أو اختار المسار طوالي من الخاص:
 • /spine لدروس SPINE.
 • /grammar لدروس القواعد.
 • /literature لفصول Treasure Island.
@@ -60,7 +60,7 @@ export const BOT_MESSAGE_DEFINITIONS = [
 
 عشان تبدأوا الدروس:
 ١. أمشوا للخاص مع @eSchoolsdBot ودوسوا على زر Start.
-٢. بعد ما تدوسوا على Start، اكتبوا /lesson في قروب الدروس، وحتجيكم خيارات المسارات في الخاص. وبرضو ممكن تختاروا طوالي من الخاص:
+٢. بعد ما تدوسوا على Start، أرسلوا /lesson في الخاص عشان تبدأوا دروسكم، أو اختاروا المسار طوالي من الخاص:
 • /spine لدروس SPINE.
 • /grammar لدروس القواعد.
 • /literature لفصول Treasure Island.
@@ -78,7 +78,7 @@ export const BOT_MESSAGE_DEFINITIONS = [
 • /literature لفصول Treasure Island.
 
 لو عندك تقدم سابق، حتواصل من الدرس الجاي.
-في قروب الدروس أرسل /lesson عشان أرسل ليك خيارات المسارات في الخاص. لإرسال درس القواعد مباشرة، أرسل /grammar هنا.
+أرسل /lesson هنا في الخاص عشان تبدأ أو تواصل الدرس، أو أرسل /grammar للقواعد، /spine لدروس SPINE، أو /literature لفصول Treasure Island.
 لما تجاوب تمرين الحصة كامل وكل إجاباتك تكون صحيحة، حنحتفل بيك في القروب.
 
 للمساعدة رسل /help
@@ -264,6 +264,13 @@ export const BOT_MESSAGE_DEFINITIONS = [
     text: 'تمام، بعت ليك الدرس في الخاص. كل التوفيق يا رب!'
   },
   {
+    id: 'telegram_lesson_delivered_group',
+    label: 'Lesson delivery confirmation in group',
+    category: 'Telegram · Lessons',
+    placeholders: ['lessonTitle', 'studentMention'],
+    text: '📚 اتبعت حصة «{{lessonTitle}}» في الخاص لـ {{studentMention}}. افتح الخاص مع البوت وابدأ الحل، وبالتوفيق!'
+  },
+  {
     id: 'telegram_track_lesson_send_failure',
     label: 'Could not send course lesson',
     category: 'Telegram · Courses',
@@ -410,13 +417,13 @@ export const BOT_MESSAGE_DEFINITIONS = [
     id: 'telegram_private_account_not_linked',
     label: 'Private account not linked to the class',
     category: 'Telegram · Account setup',
-    text: 'حسابك ما اتربط بقروب الدروس لسه. أرسل /lesson في قروب الدروس، وبعدها افتح الخاص واضغط Start.'
+    text: 'ما قدرت أحدد فصلك الدراسي تلقائياً. راسل الإدارة عشان يحددوا صفك، وبعدها حتقدر تطلب دروسك من الخاص.'
   },
   {
     id: 'telegram_private_account_link_here',
     label: 'Link account from class before using private commands',
     category: 'Telegram · Account setup',
-    text: 'حسابك ما اتربط بقروب الدروس لسه. أرسل /lesson مرة واحدة في القروب، وبعدها افتح الخاص واضغط Start. ما محتاج تكرر الأمر هنا.'
+    text: 'أرسل /start هنا في الخاص أولاً عشان أجهز حسابك، وبعدها أرسل /lesson لطلب درسك. لو ما ظهرت ليك خيارات الدروس، راسل الإدارة لتحديد صفك.'
   },
   {
     id: 'telegram_receipt_before_first_lesson',

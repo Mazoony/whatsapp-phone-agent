@@ -2165,6 +2165,23 @@ export function listDashboardStudentProgress(
         : null,
       canReplyPrivately: typeof student.telegramPrivateChatId === 'string' &&
         Boolean(student.telegramPrivateChatId.trim()),
+      weeklyLessonGoal: Number.isInteger(student.weeklyLessonGoal) &&
+          student.weeklyLessonGoal >= 1 && student.weeklyLessonGoal <= 7
+        ? student.weeklyLessonGoal
+        : null,
+      dailyMotivationReminderTime: /^([01]\d|2[0-3]):([0-5]\d)$/.test(
+        student.dailyMotivationReminderTime || ''
+      )
+        ? student.dailyMotivationReminderTime
+        : null,
+      dailyMotivationReminderSentFor: isValidCalendarDateKey(
+        student.dailyMotivationReminderSentFor
+      )
+        ? student.dailyMotivationReminderSentFor
+        : null,
+      weeklyGoalMessageSentFor: isValidCalendarDateKey(student.weeklyGoalMessageSentFor)
+        ? student.weeklyGoalMessageSentFor
+        : null,
       canRegradeTask: Boolean(
         student.lastTaskSubmission?.lessonId === student.currentLessonId &&
         student.lastTaskSubmission?.grade === student.grade &&
@@ -2791,7 +2808,44 @@ export function getDashboardTelegramAgentStatus(status, now = Date.now()) {
     connected: connectionState === 'connected',
     botUsername: typeof status?.botUsername === 'string' ? status.botUsername : '',
     lastConnectedAt: status?.lastConnectedAt || null,
-    lastHeartbeatAt: Number.isFinite(updatedAt) ? status.updatedAt : null
+    lastHeartbeatAt: Number.isFinite(updatedAt) ? status.updatedAt : null,
+    polling: {
+      pollInProgress: status?.polling?.pollInProgress === true,
+      pollStartedAt: Number.isFinite(Date.parse(status?.polling?.pollStartedAt || ''))
+        ? status.polling.pollStartedAt
+        : null,
+      lastSuccessfulPollAt: Number.isFinite(Date.parse(
+        status?.polling?.lastSuccessfulPollAt || ''
+      ))
+        ? status.polling.lastSuccessfulPollAt
+        : null,
+      lastPollUpdateCount: Number.isSafeInteger(status?.polling?.lastPollUpdateCount) &&
+          status.polling.lastPollUpdateCount >= 0
+        ? status.polling.lastPollUpdateCount
+        : null,
+      lastUpdateReceivedAt: Number.isFinite(Date.parse(
+        status?.polling?.lastUpdateReceivedAt || ''
+      ))
+        ? status.polling.lastUpdateReceivedAt
+        : null,
+      lastUpdateProcessedAt: Number.isFinite(Date.parse(
+        status?.polling?.lastUpdateProcessedAt || ''
+      ))
+        ? status.polling.lastUpdateProcessedAt
+        : null,
+      idleRecoveryRunning: status?.polling?.idleRecoveryRunning === true,
+      lastIdleRecoveryAt: Number.isFinite(Date.parse(
+        status?.polling?.lastIdleRecoveryAt || ''
+      ))
+        ? status.polling.lastIdleRecoveryAt
+        : null,
+      lastPollError: typeof status?.polling?.lastPollError === 'string'
+        ? status.polling.lastPollError.slice(0, 500)
+        : '',
+      lastIdleRecoveryError: typeof status?.polling?.lastIdleRecoveryError === 'string'
+        ? status.polling.lastIdleRecoveryError.slice(0, 500)
+        : ''
+    }
   };
 }
 
@@ -5190,6 +5244,22 @@ export function createAdminDashboardServer({
           console.error('[Admin Dashboard] Could not read viewer authentication state:', error.message);
           sendJson(res, 500, { error: 'Could not read viewer authentication state.' });
         }
+        return;
+      }
+
+      if (req.method === 'POST' && requestUrl.pathname === '/api/viewer/auth/guest') {
+        if (!isTrustedBridgeRequest && !isSameOriginDashboardRequest(req)) {
+          sendJson(res, 403, { error: 'Viewer authentication must come from this dashboard.' });
+          return;
+        }
+        const result = viewerAuthManager.createSession();
+        viewerAuthManager.setCookie(
+          res,
+          result.token,
+          result.maxAge,
+          req.headers.origin?.startsWith('https://') === true
+        );
+        sendJson(res, 200, { authenticated: true, readOnly: true });
         return;
       }
 
